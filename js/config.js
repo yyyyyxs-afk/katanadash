@@ -16,7 +16,9 @@ window.Katana = window.Katana || {};
   K.weapons = {
     kunai: { name: "苦无", tag: "速射 · 灵动", info: "10 发 · 高速精准投射", clip: 10, interval: .145, swing: .12, speed: 760, damage: 17, radius: 3, range: 510, color: "#c5f5ed" },
     slash: { name: "居合太刀", tag: "穿透 · 破盾", info: "6 发 · 宽弧穿透", clip: 6, interval: .32, swing: .24, speed: 520, damage: 32, radius: 19, range: 450, color: "#c8fff2" },
-    fan: { name: "铁扇", tag: "五针 · 近爆", info: "4 发 · 五针扇形齐射", clip: 4, interval: .33, swing: .22, speed: 795, damage: 13, radius: 2, range: 350, color: "#fac8bb" }
+    fan: { name: "铁扇", tag: "五针 · 近爆", info: "4 发 · 五针扇形齐射", clip: 4, interval: .33, swing: .22, speed: 795, damage: 13, radius: 2, range: 350, color: "#fac8bb" },
+    bow: { name: "破魔重弓", tag: "贯敌 · 破盾", info: "3 发 · 重箭穿透并破盾", clip: 3, interval: .44, swing: .28, speed: 980, damage: 52, radius: 5, range: 640, color: "#ffd88a" },
+    chain: { name: "雷锁链", tag: "跳电 · 控场", info: "5 发 · 命中连锁跳电 3 敌", clip: 5, interval: .29, swing: .2, speed: 690, damage: 22, radius: 4, range: 430, color: "#c2a6ff" }
   };
   K.enemies = {
     ronin: { hp: 57, speed: 128, r: 13, color: "#c45555" },
@@ -25,6 +27,7 @@ window.Katana = window.Katana || {};
     mage: { hp: 81, speed: 96, r: 14, color: "#a578c4" },
     shield_oni: { hp: 112, speed: 92, r: 19, color: "#805764" },
     shadow_ninja: { hp: 39, speed: 191, r: 12, color: "#9373d7" },
+    miniboss: { hp: 760, speed: 148, r: 23, color: "#7f5bd4" },
     boss: { hp: 1850, speed: 95, r: 31, color: "#e34f45" }
   };
   K.waves = [
@@ -41,7 +44,7 @@ window.Katana = window.Katana || {};
     [
       { ronin: 5, archer: 2, oni_bomb: 1, mage: 1, shield_oni: 1, shadow_ninja: 1 },
       { ronin: 4, archer: 2, oni_bomb: 2, mage: 1, shield_oni: 1, shadow_ninja: 1 },
-      { ronin: 3, archer: 2, oni_bomb: 2, mage: 2, shield_oni: 1, shadow_ninja: 1, elite: 1 }
+      { ronin: 2, archer: 2, shadow_ninja: 1, miniboss: 1 }
     ],
     [
       { ronin: 4, archer: 3, oni_bomb: 2, mage: 1, shield_oni: 1, shadow_ninja: 1 },
@@ -66,7 +69,10 @@ window.Katana = window.Katana || {};
     overcharge_clip: { icon: "💥", title: "瞬装秘术", info: "弹匣容量翻倍，射速提升 25%" },
     blood_edge: { icon: "🩸", title: "嗜血刀意", info: "每连续击杀 6 名妖魔补一格盾，受击清空连杀" },
     chain_blast: { icon: "💣", title: "连锁爆破", info: "击杀有 45% 概率引发 82px 爆裂，造成 42 伤害并击退" },
-    rice: { icon: "🍙", title: "饭团休整", info: "立即恢复一格生命" }
+    rice: { icon: "🍙", title: "饭团休整", info: "立即恢复一格生命" },
+    cursed_blade: { icon: "👹", title: "妖刀·村正", info: "武器与一闪伤害 +45%，但生命上限 −1（最低保留 1 格）", cursed: true },
+    glass_flash: { icon: "⚔", title: "碎玉·极闪", info: "护盾上限 −1，一闪冷却缩短 35%，剑意获取 +40%", cursed: true },
+    blood_pact: { icon: "🔥", title: "血祭·修罗", info: "护盾恢复时间翻倍，射速 +30%，每关开局自带 40 剑意且真·一闪伤害 +35%", cursed: true }
   };
   K.dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   K.clamp = (n, low, high) => Math.max(low, Math.min(high, n));

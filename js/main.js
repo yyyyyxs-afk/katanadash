@@ -60,7 +60,9 @@
   const weaponShapes = {
     kunai: '<path d="M28 52 48 29l8-2 23-17-12 26-8 3-23 20z"/><path d="m48 29 11 10m-6-5 26-24M35 52l-5 5" fill="none" stroke="#20343d" stroke-width="2"/><circle cx="25" cy="59" r="6" fill="none" stroke="currentColor" stroke-width="3"/>',
     slash: '<path d="M37 43Q63 37 88 12 78 36 40 48z"/><path d="m14 54 21-10 3 5-21 10zM32 41l5-2 7 13-5 3z"/><path d="M44 45Q69 36 84 18" fill="none" stroke="#577f85" stroke-width="1.5"/>',
-    fan: '<path d="M50 58 19 29Q30 9 50 10t31 19z" fill="#bc4d49" stroke="currentColor" stroke-width="2"/><path d="M50 58 28 19m22 39L39 13m11 45V10m0 48 11-45M50 58l22-39" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="50" cy="58" r="3"/>'
+    fan: '<path d="M50 58 19 29Q30 9 50 10t31 19z" fill="#bc4d49" stroke="currentColor" stroke-width="2"/><path d="M50 58 28 19m22 39L39 13m11 45V10m0 48 11-45M50 58l22-39" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="50" cy="58" r="3"/>',
+    bow: '<path d="M28 7c32 4 50 31 36 54l-6-5C67 38 52 18 29 14Z" fill="#241c29" stroke="currentColor" stroke-width="2"/><path d="m30 10 6 23 26 25M23 50 74 20" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m72 18 13-4-8 11-1-4zM21 45l13-3-7 11-10 2z"/><path d="m55 24-5 5m11 2-5 5" stroke="currentColor" stroke-width="2"/>',
+    chain: '<g fill="none" stroke="currentColor" stroke-width="2.3"><ellipse cx="22" cy="52" rx="8" ry="3.5" transform="rotate(-28 22 52)"/><ellipse cx="33" cy="47" rx="8" ry="4" transform="rotate(-28 33 47)"/><ellipse cx="44" cy="43" rx="8" ry="3.5" transform="rotate(-18 44 43)"/><ellipse cx="55" cy="39" rx="8" ry="4" transform="rotate(-30 55 39)"/></g><path d="M57 39Q64 17 90 12 71 23 72 32q6 3 13 0-11 15-24 12z" fill="#9e6dea" stroke="currentColor" stroke-width="1.5"/><path d="m44 13-8 11 8-3-4 13 13-18-8 4 3-7z"/>'
   };
 
   function saveRecord(won = false) {
@@ -98,6 +100,7 @@
 
   function menu(eyebrow, heading, description, options, footer = "", controls = "") {
     ui.overlay.hidden = false;
+    ui.overlay.classList.toggle("weapon-select", mode === "home");
     ui.hud.hidden = true;
     ui.dash.hidden = true;
     ui.pause.hidden = mode !== "pause";
@@ -126,6 +129,13 @@
         badge.setAttribute("aria-hidden", "true");
         badge.textContent = decoration.badge;
         button.append(badge);
+        if (decoration.cursed) {
+          const label = document.createElement("span");
+          label.className = "curse-label";
+          label.textContent = "妖刀";
+          button.classList.add("cursed-card");
+          button.append(label);
+        }
       }
       title.textContent = name;
       button.append(title);
@@ -151,6 +161,7 @@
   function home() {
     mode = "home";
     game = null;
+    const stage = K.arena.setStage(1);
     K.audio.music(false, false);
     clearInput();
     const choices = Object.entries(K.weapons).map(([id, w]) => [w.name, w.info, () => {
@@ -159,7 +170,7 @@
       blessingCount = -1;
       game.beginWave();
     }, { weapon: id, tag: w.tag }]);
-    menu("K A T A N A D A S H", "一闪", "暗墨庭院 · 选一把武器，破六重妖阵", choices, recordLine(difficulty),
+    menu("K A T A N A D A S H", "一闪", `${stage.name} · 选一把武器，破六重妖阵`, choices, recordLine(difficulty),
       "WASD / 方向键 / 拖拽移动　·　空格 / Shift 一闪　·　Esc 暂停　·　触屏拖动摇杆");
   }
 
@@ -180,6 +191,15 @@
   }
 
   function change(event) {
+    if (event === "miniboss") {
+      announceUntil = game.time + 1.65;
+      ui.announcement.textContent = "中幕 · 雷切影将！";
+      ui.announcement.classList.remove("reinforcement");
+      ui.announcement.hidden = false;
+      ui.boss.classList.add("miniboss");
+      ui.boss.firstElementChild.textContent = "雷切影将";
+      return;
+    }
     if (event === "reinforcement" || event === "enrage") {
       announceUntil = game.time + (event === "reinforcement" ? 1.25 : 1.65);
       ui.announcement.textContent = event === "reinforcement" ? `第 ${game.round} 阵增援！` : "赤鬼狂化！";
@@ -195,16 +215,16 @@
     clearInput();
     if (event === "wave") {
       announceUntil = game.time + 1.25;
-      ui.announcement.textContent = game.wave === K.waves.length ? "终幕 · 赤鬼大将" : `第 ${game.wave} 关`;
+      ui.announcement.textContent = game.wave === K.waves.length ? `终幕 · ${game.stage.name} · 赤鬼大将` : `第 ${game.wave} 关 · ${game.stage.name}`;
       ui.announcement.classList.remove("reinforcement");
-      ui.boss.classList.remove("enraged");
+      ui.boss.classList.remove("enraged", "miniboss");
       ui.boss.firstElementChild.textContent = "赤鬼大将";
       showBattle();
     } else if (event === "blessing") {
       mode = "blessing";
       const choices = game.offer().map(id => {
         const blessing = K.blessings[id];
-        return [blessing.title, blessing.info, () => game.bless(id), { badge: blessing.icon }];
+        return [blessing.title, blessing.info, () => game.bless(id), { badge: blessing.icon, cursed: blessing.cursed }];
       });
       menu(`第 ${game.wave} 关守住了`, "择一祝福", "选定后进入下一关", choices);
     } else {
@@ -227,12 +247,12 @@
       mode = "pause";
       saveRecord();
       clearInput();
-      K.audio.music(false, game.wave === K.waves.length);
+      K.audio.music(false, game.bossMusic);
       ui.pause.textContent = "继续";
       menu(`第 ${game.wave} 关`, "暂停", "", [["继续战斗", "", pause]]);
     } else if (mode === "pause") {
       K.audio.unlock();
-      K.audio.music(true, game.wave === K.waves.length);
+      K.audio.music(true, game.bossMusic);
       accumulator = 0;
       showBattle();
     }
@@ -240,13 +260,13 @@
 
   function updateHud() {
     const p = game.player;
-    const health = `${p.hp}/${p.shield}`;
+    const health = `${p.hp}/${game.maxHealth}/${p.shield}/${game.maxShields}`;
     if (health !== healthKey) {
       healthKey = health;
       ui.health.innerHTML = '<i class="hp-pip" aria-hidden="true"></i>'.repeat(p.hp) +
-        '<i class="hp-pip spent" aria-hidden="true"></i>'.repeat(game.rules.health - p.hp) +
+        '<i class="hp-pip spent" aria-hidden="true"></i>'.repeat(game.maxHealth - p.hp) +
         '<i class="shield-pip" aria-hidden="true"></i>'.repeat(p.shield) +
-        '<i class="shield-pip spent" aria-hidden="true"></i>'.repeat(game.rules.shields - p.shield);
+        '<i class="shield-pip spent" aria-hidden="true"></i>'.repeat(game.maxShields - p.shield);
       ui.health.setAttribute("aria-label", `生命 ${p.hp} 格，护盾 ${p.shield} 格`);
     }
     const capacity = game.capacity;
@@ -290,18 +310,19 @@
       ui.blessings.hidden = !blessingCount;
       ui.blessings.replaceChildren();
       for (const id of game.blessings) {
-        const { icon, title } = K.blessings[id];
+        const { icon, title, cursed } = K.blessings[id];
         const badge = document.createElement("span");
         badge.textContent = icon;
+        if (cursed) badge.classList.add("cursed");
         badge.title = title;
         badge.setAttribute("role", "img");
         badge.setAttribute("aria-label", title);
         ui.blessings.append(badge);
       }
     }
-    ui.dashMask.style.setProperty("--cooldown", `${p.recharge / K.playerRules.dashCooldown * 100}%`);
+    ui.dashMask.style.setProperty("--cooldown", `${p.recharge / game.dashCooldown * 100}%`);
     const remaining = game.enemies.length + game.spawns.length;
-    const wave = `第 ${game.wave} / ${K.waves.length} 关 · 阵 ${game.round}/${game.rounds.length} · 妖魔 ${remaining}`;
+    const wave = `第 ${game.wave} 关 · ${game.stage.name} · ${game.round}/${game.rounds.length} 阵 · 妖魔 ${remaining}`;
     if (waveKey !== wave) {
       ui.wave.textContent = wave;
       waveKey = wave;

@@ -58,6 +58,17 @@ window.Katana = window.Katana || {};
     kunai(t) { tone(t, 740, 310, .075, .09, "triangle"); },
     slash(t) { brush(t, 3300, .18, .17); tone(t, 470, 145, .15, .09); },
     fan(t) { brush(t, 5600, .105, .18); tone(t, 520, 250, .09, .07, "triangle"); },
+    bow(t) {
+      tone(t, 260, 600, .065, .16, "triangle");
+      brush(t + .025, 3500, .23, .2);
+      tone(t + .03, 470, 115, .17, .13, "triangle");
+    },
+    chain(t) {
+      brush(t, 5900, .105, .15);
+      tone(t, 1740, 1090, .07, .12, "triangle");
+      tone(t + .028, 2520, 1490, .08, .09, "triangle");
+      tone(t + .06, 1260, 640, .12, .06, "square");
+    },
     blast(t) { brush(t, 630, .42, .48); tone(t, 110, 27, .43, .32); },
     thunder(t) { brush(t, 2200, .33, .32); tone(t, 135, 32, .46, .34, "triangle"); },
     cart(t) { brush(t, 1300, .25, .28); tone(t, 250, 75, .17, .13, "square"); },

@@ -8,6 +8,7 @@
   const random = (min, max) => min + Math.random() * (max - min);
   const shieldFront = Math.cos(75 * Math.PI / 180);
   const ninjaReach = 220;
+  const lightningReach = 240;
   const parryRadius = 26;
 
   class Game {
@@ -16,8 +17,9 @@
       this.difficulty = difficulty;
       this.rules = K.difficulties[difficulty];
       this.onChange = onChange;
+      this.blessings = new Set();
       this.player = {
-        x: 0, y: 0, r: 13, face: 0, hp: this.rules.health, shield: this.rules.shields, inv: 0,
+        x: 0, y: 0, r: 13, face: 0, hp: this.maxHealth, shield: this.maxShields, inv: 0,
         shieldTimer: 0, ammo: K.weapons[weapon].clip, reload: 0, fire: 0,
         charges: 1, recharge: 0, dash: 0, dx: 1, dy: 0, burst: false,
         stride: 0, moving: false, trailTimer: 0, struck: new Set(),
@@ -25,7 +27,6 @@
         scarf: Array.from({ length: 5 }, (_, i) => ({ x: -8 * (i + 1), y: -5 }))
       };
       this.camera = { x: -K.view.w / 2, y: -K.view.h / 2 };
-      this.blessings = new Set();
       this.enemies = [];
       this.props = [];
       this.spawns = [];
@@ -49,10 +50,23 @@
 
     get capacity() { return K.weapons[this.weapon].clip * (this.blessings.has("overcharge_clip") ? 2 : 1); }
     get maxCharges() { return this.blessings.has("double_dash") ? 2 : 1; }
+    get maxHealth() { return Math.max(1, this.rules.health - Number(this.blessings.has("cursed_blade"))); }
+    get maxShields() { return Math.max(0, this.rules.shields - Number(this.blessings.has("glass_flash"))); }
+    get dashCooldown() { return R.dashCooldown * (this.blessings.has("glass_flash") ? .65 : 1); }
+    get damageScale() { return this.blessings.has("cursed_blade") ? 1.45 : 1; }
+    get shieldDelay() { return R.shieldDelay * (this.blessings.has("blood_pact") ? 2 : 1); }
+    get shieldInterval() { return R.shieldInterval * (this.blessings.has("blood_pact") ? 2 : 1); }
+    get bossMusic() { return this.wave === K.waves.length || Boolean(this.boss && this.boss.hp); }
 
     beginWave() {
       this.phase = "battle";
       this.wave++;
+      this.stage = A.setStage(this.wave);
+      A.move(this.player, 0, 0);
+      if (this.blessings.has("blood_pact")) {
+        this.intent = Math.max(this.intent, 40);
+        this.intentIdle = 0;
+      }
       this.props = A.props(this.wave);
       this.shots = [];
       this.fx = [];
@@ -70,9 +84,8 @@
       this.stop = 0;
       this.round = 0;
       this.rounds = K.waves[this.wave - 1];
-      const bossWave = this.wave === K.waves.length;
       this.beginRound();
-      K.audio.music(true, bossWave);
+      K.audio.music(true, this.bossMusic);
       K.audio.play("wave");
       this.onChange("wave");
     }
@@ -91,14 +104,14 @@
       }
       for (let i = 0; i < eliteCount; i++) entries.push("elite");
       const bossWave = this.rounds.length === 1;
-      const groups = Math.ceil(entries.length / 3);
-      const spacing = bossWave ? 0 : (9.3 + (this.wave - 1) * .4) / (groups - 1);
+      const groups = Math.ceil((entries.length - (counts.miniboss || 0)) / 3);
+      const spacing = bossWave ? 0 : (9.3 + (this.wave - 1) * .4) / Math.max(1, groups - 1);
       let i = 0;
       for (const entry of entries) {
         const elite = entry === "elite";
         const type = elite ? "ronin" : entry;
         const point = this.spawnPoint(type, elite);
-        const delay = type === "boss" ? .95 : .16 + Math.floor(i++ / 3) * spacing;
+        const delay = type === "miniboss" ? 1.4 : type === "boss" ? .95 : .16 + Math.floor(i++ / 3) * spacing;
         this.spawns.push({ ...point, type, elite, delay });
       }
     }
@@ -121,16 +134,28 @@
 
     offer() {
       const pool = Object.keys(K.blessings).filter(id => id !== "rice" && !this.blessings.has(id));
-      if (this.player.hp < this.rules.health) pool.push("rice");
+      if (this.player.hp < this.maxHealth) pool.push("rice");
       const choices = [];
       while (choices.length < 3) choices.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+      if (this.wave === 3 && !choices.some(id => K.blessings[id].cursed)) {
+        const cursed = pool.filter(id => K.blessings[id].cursed);
+        if (cursed.length > 0) {
+          choices[Math.floor(Math.random() * choices.length)] = cursed[Math.floor(Math.random() * cursed.length)];
+        }
+      }
       return choices;
     }
 
     bless(id) {
       const p = this.player;
-      if (id === "rice") p.hp = Math.min(this.rules.health, p.hp + 1);
+      const previousCooldown = this.dashCooldown;
+      if (id === "rice") p.hp = Math.min(this.maxHealth, p.hp + 1);
       else this.blessings.add(id);
+      if (id === "cursed_blade") p.hp = Math.min(p.hp, this.maxHealth);
+      if (id === "glass_flash") {
+        p.shield = Math.min(p.shield, this.maxShields);
+        p.recharge *= this.dashCooldown / previousCooldown;
+      }
       if (id === "overcharge_clip") this.refill();
       if (id === "double_dash") p.charges++;
       this.beginWave();
@@ -144,7 +169,7 @@
     recoverDash() {
       const p = this.player;
       if (p.charges < this.maxCharges) p.charges++;
-      p.recharge = p.charges < this.maxCharges ? R.dashCooldown : 0;
+      p.recharge = p.charges < this.maxCharges ? this.dashCooldown : 0;
     }
 
     bufferedDash(input) {
@@ -164,7 +189,7 @@
       p.dash = R.dashDuration;
       p.dashBuffer = 0;
       p.charges--;
-      if (!p.recharge) p.recharge = R.dashCooldown;
+      if (!p.recharge) p.recharge = this.dashCooldown;
       p.inv = Math.max(p.inv, R.dashInvulnerability);
       p.struck.clear();
       p.trailTimer = 0;
@@ -185,7 +210,7 @@
 
     gainIntent(amount) {
       const previous = this.intent;
-      this.intent = Math.min(100, previous + amount);
+      this.intent = Math.min(100, previous + amount * (this.blessings.has("glass_flash") ? 1.4 : 1));
       this.intentIdle = 0;
       if (previous < 100 && this.intent === 100) {
         const p = this.player;
@@ -197,6 +222,7 @@
     ultimateSlash() {
       const p = this.player;
       const radius = 165;
+      const damage = 95 * this.damageScale * (this.blessings.has("blood_pact") ? 1.35 : 1);
       for (const shot of this.shots) {
         if (!shot.live || !shot.hostile || K.dist(p, shot) > radius) continue;
         shot.live = false;
@@ -210,7 +236,7 @@
           e.stun = Math.max(e.stun, 1.2);
           this.effect("spark", e.x, e.y, .37, e.r + 24, "#ffc57e");
         }
-        this.damage(e, 95, p, 210, "ultimate");
+        this.damage(e, damage, p, 210, "ultimate");
       }
       this.stop = .075;
       this.shake = Math.max(this.shake, 14);
@@ -266,22 +292,22 @@
       for (const split of splits) {
         for (const needle of needles) {
           const type = this.weapon;
-          this.projectile(p, aim + split + needle, w.speed, w.damage, w.radius, w.range / w.speed,
-            type, split ? "#ffadc8" : w.color, false, type === "slash");
+          this.projectile(p, aim + split + needle, w.speed, w.damage * this.damageScale, w.radius, w.range / w.speed,
+            type, split ? "#ffadc8" : w.color, false, type === "slash" || type === "bow");
         }
       }
       p.burst = false;
       p.ammo--;
-      p.fire = w.interval / (this.blessings.has("overcharge_clip") ? 1.25 : 1);
+      p.fire = w.interval / ((this.blessings.has("overcharge_clip") ? 1.25 : 1) * (this.blessings.has("blood_pact") ? 1.3 : 1));
       if (!p.ammo) p.reload = R.reload;
       K.audio.play(this.weapon);
     }
 
-    projectile(origin, direction, speed, damage, r, life, type, color, hostile, piercing = false) {
+    projectile(origin, direction, speed, damage, r, life, type, color, hostile, piercing = false, spin = 0) {
       const vx = Math.cos(direction) * speed;
       const vy = Math.sin(direction) * speed;
       this.shots.push({
-        x: origin.x, y: origin.y, vx, vy, speed, damage, r, life, type, color, hostile, piercing,
+        x: origin.x, y: origin.y, vx, vy, speed, damage, r, life, type, color, hostile, piercing, spin,
         hit: new Set(), live: true, target: null
       });
     }
@@ -299,7 +325,7 @@
       shot.live = false;
       const target = this.target(shot, () => true);
       const direction = target ? angle(shot, target) : Math.atan2(-shot.vy, -shot.vx);
-      this.projectile(shot, direction, 1000, R.parryDamage, 6, 1.15, "parry", "#ffe185", false);
+      this.projectile(shot, direction, 1000, R.parryDamage * this.damageScale, 6, 1.15, "parry", "#ffe185", false);
       this.shots[this.shots.length - 1].target = target;
       this.parries++;
       this.gainIntent(26);
@@ -310,7 +336,7 @@
       this.effect("ring", shot.x, shot.y, .22, 36, "#ffdf88");
       this.freeze(shot, 105);
       if (this.blessings.has("thunder_parry")) this.lightning(target || shot);
-      if (this.blessings.has("parry_shield")) p.shield = Math.min(this.rules.shields, p.shield + 1);
+      if (this.blessings.has("parry_shield")) p.shield = Math.min(this.maxShields, p.shield + 1);
       K.audio.play("parry");
     }
 
@@ -336,12 +362,14 @@
           e.stage = "idle";
           e.stun = .35;
         }
-        this.damage(e, e.type === "shield_oni" ? this.backstab(e, R.dashDamage) : R.dashDamage, p, 235);
+        const damage = R.dashDamage * this.damageScale;
+        this.damage(e, e.type === "shield_oni" ? this.backstab(e, damage) : damage, p, 235);
         if (e.hp <= 0) p.recharge *= .5;
         else if (e.marks > 0) {
           e.marks--;
-          this.damage(e, 55, p, 285);
-          this.effect("text", e.x, e.y - 22, .55, 0, "#ffae79", 0, "追魂 55");
+          const markDamage = 55 * this.damageScale;
+          this.damage(e, markDamage, p, 285);
+          this.effect("text", e.x, e.y - 22, .55, 0, "#ffae79", 0, `追魂 ${Math.round(markDamage)}`);
         }
         this.effect("arc", e.x, e.y, .25, 43, "#fff2ed", p.face);
       }
@@ -356,11 +384,11 @@
     updatePlayer(dt, input) {
       const p = this.player;
       p.inv = Math.max(0, p.inv - dt);
-      if (p.shield < this.rules.shields) {
+      if (p.shield < this.maxShields) {
         p.shieldTimer += dt;
-        if (p.shieldTimer >= R.shieldDelay + R.shieldInterval) {
+        if (p.shieldTimer >= this.shieldDelay + this.shieldInterval) {
           p.shield++;
-          p.shieldTimer -= R.shieldInterval;
+          p.shieldTimer -= this.shieldInterval;
         }
       }
       if (p.recharge > 0) {
@@ -456,7 +484,7 @@
       e.hitFlash = .19;
       if (force) {
         const direction = angle(origin, e);
-        const push = e.type === "boss" ? force * .24 : force;
+        const push = e.type === "boss" || e.type === "miniboss" ? force * .24 : force;
         e.vx += Math.cos(direction) * push;
         e.vy += Math.sin(direction) * push;
       }
@@ -466,12 +494,16 @@
         return;
       }
       this.effect("ring", e.x, e.y, .3, e.r + 17, "#ce6256");
+      if (e.type === "miniboss") {
+        this.boss = null;
+        K.audio.music(true, false);
+      }
       if (source === "enemy") return;
       if (source !== "ultimate") this.gainIntent(9 + (source === "prop" ? 8 : 0));
       if (this.blessings.has("blood_edge") && ++this.killStreak >= 6) {
         this.killStreak = 0;
         const p = this.player;
-        if (p.shield < this.rules.shields) {
+        if (p.shield < this.maxShields) {
           p.shield++;
           this.effect("text", p.x, p.y - 33, .72, 0, "#9debf6", 0, "嗜血刀意 · 盾 +1");
         }
@@ -569,7 +601,7 @@
         } else {
           for (const e of this.enemies) {
             if (e.hp <= 0 || K.dist(zone, e) > zone.radius + e.r) continue;
-            this.damage(e, 60, zone, 70, zone.source);
+            this.damage(e, 60 * (zone.source === "player" ? this.damageScale : 1), zone, 70, zone.source);
             e.stun = Math.max(e.stun, 1.2);
           }
         }
@@ -606,11 +638,27 @@
           e.hitFlash = .1;
           return;
         }
-        if (shot.type === "slash") e.stun = Math.max(e.stun, .9);
+        if (shot.type === "slash" || (shot.type === "bow" && front >= shieldFront)) {
+          e.stun = Math.max(e.stun, .9);
+          if (shot.type === "bow") e.stage = "idle";
+        }
         if (front <= -shieldFront) amount = this.backstab(e, amount);
       }
       this.damage(e, amount, shot, shot.type === "parry" ? 105 : 34);
       if (shot.type !== "parry" && this.blessings.has("soul_mark")) e.marks = Math.min(3, e.marks + 1);
+      if (shot.type === "chain") this.chainStrike(e);
+    }
+
+    chainStrike(origin) {
+      const visited = new Set([origin]);
+      for (let jump = 0; jump < 2; jump++) {
+        const next = this.target(origin, (enemy, distance) => distance <= 155 && !visited.has(enemy));
+        if (!next) break;
+        this.effect("chain", origin.x, origin.y, .23, K.dist(origin, next), "#9860ff", angle(origin, next));
+        this.damage(next, 16 * this.damageScale, origin, 67);
+        visited.add(next);
+        origin = next;
+      }
     }
 
     updateShots(dt) {
@@ -624,7 +672,11 @@
           s.live = false;
           continue;
         }
-        if (s.type === "parry") {
+        if (s.spin) {
+          const aim = Math.atan2(s.vy, s.vx) + s.spin * dt;
+          s.vx = Math.cos(aim) * s.speed;
+          s.vy = Math.sin(aim) * s.speed;
+        } else if (s.type === "parry") {
           if (s.target && s.target.hp <= 0) s.target = this.target(s, () => true);
           if (s.target) {
             const aim = angle(s, s.target);
@@ -709,11 +761,18 @@
       };
       this.enemies.push(e);
       if (e.type === "boss") this.boss = e;
+      if (e.type === "miniboss") {
+        this.boss = e;
+        K.audio.music(true, this.bossMusic);
+        K.audio.play("thunder");
+        this.onChange("miniboss");
+      }
     }
 
     walk(e, target, dt, speed = e.speed) {
-      if (e.waypoint && K.dist(e, e.waypoint) < 14) e.waypoint = null;
-      if (A.trace(e.x, e.y, target.x, target.y, e.r - 2) === 1) e.waypoint = null;
+      if (e.waypoint && (K.dist(e, e.waypoint) <= 2 ||
+          A.bodyTrace(e.x, e.y, target.x, target.y, e.r) === 1 ||
+          A.bodyTrace(e.x, e.y, e.waypoint.x, e.waypoint.y, e.r) < 1)) e.waypoint = null;
       const point = e.waypoint || A.route(e, target);
       if (point !== target) e.waypoint = point;
       const aim = angle(e, point);
@@ -731,7 +790,8 @@
       const heading = Math.atan2(dy, dx);
       if (e.type !== "shield_oni") e.face = heading;
       e.stride += dt * 12;
-      A.move(e, Math.cos(heading) * speed * dt, Math.sin(heading) * speed * dt);
+      const step = e.waypoint ? Math.min(speed * dt, K.dist(e, point)) : speed * dt;
+      A.move(e, Math.cos(heading) * step, Math.sin(heading) * step);
     }
 
     hostile(origin, aim, speed, type) {
@@ -776,7 +836,7 @@
       const distance = reach * Math.min(dt, e.wind) / e.windTotal;
       const dx = Math.cos(e.aim) * distance;
       const dy = Math.sin(e.aim) * distance;
-      const hit = A.trace(e.x, e.y, e.x + dx, e.y + dy, e.r - 2);
+      const hit = A.rushLimit(e, dx, dy);
       const steps = Math.max(1, Math.ceil(distance * hit / R.dashStep));
       for (let i = 0; i < steps; i++) {
         A.move(e, dx * hit / steps, dy * hit / steps);
@@ -786,6 +846,59 @@
         }
       }
       e.wind -= dt;
+    }
+
+    minibossStep(e, dt, distance, player) {
+      if (e.stage === "rush") {
+        this.effect("violet_trail", e.x, e.y, .18, 37, "#a96aff", e.aim);
+        this.rushStep(e, dt, lightningReach, player);
+        if (e.wind > 0) return;
+        if (--e.combo) {
+          e.stage = "lightning_wind";
+          e.wind = e.windTotal = .16;
+          e.face = e.aim = angle(e, player);
+          return;
+        }
+      } else if (e.stage === "lightning_charge") {
+        e.wind -= dt;
+        if (e.wind <= 0) {
+          e.stage = "lightning_wind";
+          e.wind = e.windTotal = .16;
+          e.face = e.aim = angle(e, player);
+        }
+        return;
+      } else if (e.stage === "lightning_wind") {
+        e.wind -= dt;
+        if (e.wind <= 0) {
+          e.stage = "rush";
+          e.wind = e.windTotal = .18 / this.rules.tempo;
+          e.rushHit = false;
+          K.audio.play("dash");
+        }
+        return;
+      } else if (e.stage === "lightning_ring") {
+        e.wind -= dt;
+        if (e.wind > 0) return;
+        for (let index = 0; index < 10; index++) {
+          const outer = index % 2;
+          this.projectile(e, e.aim + index * TAU / 10, outer ? 305 : 238, 1, outer ? 8 : 6,
+            2.15, outer ? "moon" : "orb", "#d1aaff", true, false, outer ? .92 : -.92);
+        }
+        this.effect("ring", e.x, e.y, .35, 78, "#b985ff");
+        K.audio.play("thunder");
+      } else {
+        if (distance > 215 || A.trace(e.x, e.y, player.x, player.y) < 1) this.walk(e, player, dt);
+        else if (!e.cooldown) {
+          e.face = e.aim = angle(e, player);
+          e.combo = 3;
+          const ring = e.attack++ % 2;
+          e.stage = ring ? "lightning_ring" : "lightning_charge";
+          e.wind = e.windTotal = ring ? .55 : .34;
+        }
+        return;
+      }
+      e.stage = "idle";
+      e.cooldown = .88 / this.rules.tempo;
     }
 
     bossStep(e, dt, d, p) {
@@ -876,12 +989,16 @@
         e.vy *= Math.exp(-10 * dt);
         if (!e.flameHit && this.flames.some(f => K.dist(f, e) < e.r + 21)) {
           e.flameHit = .24;
-          this.damage(e, 13, e);
+          this.damage(e, 13 * this.damageScale, e);
           if (e.hp <= 0) continue;
         }
         if (e.stun > 0 || e.frozen > 0) continue;
         const d = K.dist(e, p);
         e.cooldown = Math.max(0, e.cooldown - dt);
+        if (e.type === "miniboss") {
+          this.minibossStep(e, dt, d, p);
+          continue;
+        }
         if (e.type === "boss") {
           this.bossStep(e, dt, d, p);
           continue;
@@ -978,7 +1095,7 @@
       for (const enemy of this.chainBursts) this.blast(enemy, 82, 42, 245, "#ee5247");
       this.chainBursts.length = 0;
       this.enemies = this.enemies.filter(e => e.hp > 0);
-      if (this.phase === "battle" && !p.ultimateDash && this.boss && !this.boss.hp) {
+      if (this.phase === "battle" && !p.ultimateDash && this.wave === K.waves.length && this.boss && !this.boss.hp) {
         this.finish("win");
         return;
       }
@@ -1079,6 +1196,42 @@
       ctx.strokeStyle = "#6596a3";
       ctx.lineWidth = 1;
       ctx.stroke();
+    } else if (weapon === "bow") {
+      ctx.translate(16, 2);
+      const draw = 10 * impact;
+      oval(ctx, -2, 0, 5, 3.6, "#e6ad7d");
+      ctx.beginPath();
+      ctx.moveTo(-8, -26);
+      ctx.bezierCurveTo(14 - draw, -16, 17 - draw, 11, -7, 22);
+      ctx.strokeStyle = "#211925";
+      ctx.lineWidth = 5;
+      ctx.stroke();
+      ctx.strokeStyle = "#eabe78";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-8, -26);
+      ctx.lineTo(-8 - draw, 0);
+      ctx.lineTo(-7, 22);
+      ctx.strokeStyle = progress ? "#ffe7a9" : "#987661";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      if (progress) shape(ctx, "#ffcd6bad", -10 - draw, 0, 28 * impact, -2, 34 * impact, 0, 28 * impact, 2);
+    } else if (weapon === "chain") {
+      ctx.translate(10, 5 * p.handFlip);
+      ctx.rotate(p.handFlip * (1.35 - 3.5 * progress));
+      oval(ctx, -1, 0, 5, 4, "#e2ae8a");
+      const links = 4 + Math.floor(impact * 4);
+      ctx.lineWidth = 1.4;
+      for (let index = 1; index <= links; index++) {
+        ctx.strokeStyle = index % 2 ? "#b18ae7" : "#e4ccff";
+        ctx.beginPath();
+        ctx.ellipse(index * 4.4, Math.sin(index * .68) * 4, 3.8, index % 2 ? 1.5 : 2.5, -.26, 0, TAU);
+        ctx.stroke();
+      }
+      ctx.translate(links * 4.4 + 6, Math.sin(links * .68) * 4);
+      crescent(ctx, 14, "#b97aff", .42);
+      crescent(ctx, 13, "#e8d6ff", .19);
     } else {
       ctx.translate(11, 4 * p.handFlip);
       ctx.rotate(p.handFlip * (progress ? 1.36 - 2.48 * progress : .45));
@@ -1248,10 +1401,11 @@
     ctx.restore();
   }
 
-  function demon(ctx, e) {
+  function demon(ctx, e, time) {
     ctx.save();
     ctx.translate(e.x, e.y);
     const boss = e.type === "boss";
+    const miniboss = e.type === "miniboss";
     const heavy = e.type === "shield_oni";
     const ninja = e.type === "shadow_ninja";
     const shieldBehind = heavy && Math.sin(e.face) < -.25;
@@ -1269,6 +1423,7 @@
     ctx.save();
     ctx.scale(flip * stretch, 1 / stretch);
     if (boss) ctx.scale(1.95, 1.95);
+    else if (miniboss) ctx.scale(1.56, 1.56);
     else if (heavy) ctx.scale(1.26, 1.26);
     else if (e.elite) ctx.scale(1.18, 1.18);
     const frozen = e.frozen > 0 || e.stun > 0;
@@ -1276,12 +1431,24 @@
     const foot = Math.sin(e.stride) * 2.3;
     oval(ctx, -6, 8 + foot, 4.5, 5.5, "#211923");
     oval(ctx, 6, 8 - foot, 4.5, 5.5, "#211923");
-    const armor = e.enraged ? "#a32831" : boss ? "#6e2b34" : heavy ? "#303741" : ninja ? "#35234e" : "#3d2939";
+    const armor = e.enraged ? "#a32831" : boss ? "#6e2b34" : miniboss ? "#262454" : heavy ? "#303741" : ninja ? "#35234e" : "#3d2939";
     shape(ctx, armor, -7, -11, 8, -10, 14, 6, 7, 11, -11, 9, -14, 1);
     if (heavy) {
       shape(ctx, "#555866", -18, -4, -12, -9, -6, -3, -9, 4, -17, 3);
       shape(ctx, "#515460", -6, 1, 7, 1, 9, 7, -7, 7);
       oval(ctx, -13, -2, 1.5, 1.5, "#e1b595");
+    } else if (miniboss) {
+      shape(ctx, "#574788", -19, -3, -12, -12, -6, -5, -10, 3);
+      shape(ctx, "#796acf", 5, -6, 13, -11, 20, -3, 13, 2);
+      shape(ctx, "#aa85fb", -9, 1, -2, 3, 3, 0, 8, 1, 2, 7, -1, 5, -8, 8);
+      ctx.save();
+      ctx.translate(12, 6);
+      ctx.rotate(e.stage === "rush" ? -.21 : -.7);
+      shape(ctx, "#854bef88", -4, 2, 3, -4, 39, -4, 32, 2, 4, 4);
+      shape(ctx, "#dec6ff", 4, -2, 35, -3, 30, 1, 4, 2);
+      ctx.fillStyle = "#b69bfa";
+      ctx.fillRect(2, -4, 2, 8);
+      ctx.restore();
     } else if (ninja) {
       const rush = e.stage === "rush";
       shape(ctx, "#a575d3", -6, -5, -13, -7, rush ? -31 : -23, -2, -13, 0, -6, -2);
@@ -1309,7 +1476,21 @@
       shape(ctx, "#e1aea0", 8, 7, 12, 3, swing ? 28 : 20, swing ? 0 : -10, 20, 2, 11, 9);
     }
     oval(ctx, 0, -9, boss ? 13 : 10, boss ? 10 : 8, mask);
-    if (ninja) {
+    if (miniboss) {
+      for (const side of [-1, 1]) {
+        ctx.save();
+        ctx.scale(side, 1);
+        ctx.fillStyle = "#ad86f4";
+        ctx.beginPath();
+        ctx.moveTo(5, -13);
+        ctx.quadraticCurveTo(11, -19, 15, -28);
+        ctx.quadraticCurveTo(21, -13, 9, -11);
+        ctx.fill();
+        shape(ctx, "#eee2ff", 12, -22, 15, -20, 13, -18, 16, -15, 11, -17, 13, -20);
+        ctx.restore();
+      }
+      shape(ctx, "#312459", -9, -7, 10, -7, 7, -2, 0, 1, -7, -2);
+    } else if (ninja) {
       shape(ctx, "#2b1d40", -10, -15, -4, -19, 6, -17, 10, -12, 6, -12, -9, -10);
       shape(ctx, "#2b1d40", -9, -7, 8, -8, 8, -4, 2, 0, -6, -2);
     } else if (e.type === "archer") {
@@ -1326,7 +1507,7 @@
     }
     shape(ctx, "#331b2b", -7, -12, -1, -10, -1, -8, -6, -8);
     shape(ctx, "#331b2b", 2, -10, 8, -12, 7, -8, 2, -8);
-    const eyes = ninja ? "#ede0ff" : "#ffe5a2";
+    const eyes = ninja || miniboss ? "#ede0ff" : "#ffe5a2";
     oval(ctx, -3, -9, 1.1, 1.1, eyes);
     oval(ctx, 5, -9, 1.1, 1.1, eyes);
     shape(ctx, "#462131", -4, -5, 6, -5, 3, -2, -2, -2);
@@ -1336,6 +1517,16 @@
       ctx.fillRect(-10, 3, 20, 2);
     }
     ctx.restore();
+    if (miniboss) {
+      for (let index = 0; index < 3; index++) {
+        ctx.save();
+        ctx.rotate(time * 2 + index * TAU / 3);
+        ctx.translate(24 + Math.sin(time * 17 + index) * 5, -4);
+        ctx.rotate(1);
+        electricArc(ctx, 13, "#a96aff", time * 24 + index);
+        ctx.restore();
+      }
+    }
     if (heavy && !shieldBehind) ironShield(ctx, e);
     ctx.restore();
     for (let i = 0; i < e.marks; i++) oval(ctx, e.x + (i - 1) * 5, e.y - e.r - 13, 1.8, 1.8, "#ffc589");
@@ -1365,9 +1556,10 @@
       ctx.save();
       ctx.translate(spawn.x, spawn.y);
       ctx.globalAlpha = .58 + .3 * Math.sin(g.time * 27);
-      ctx.scale(spawn.type === "boss" ? 1.8 : 1, spawn.type === "boss" ? 1.8 : 1);
-      shape(ctx, "#f74c52", -15, -11, -10, -13, 15, 11, 11, 14);
-      shape(ctx, "#dd3d4c", 15, -14, 14, -9, -14, 14, -10, 6);
+      const scale = spawn.type === "boss" ? 1.8 : spawn.type === "miniboss" ? 1.45 : 1;
+      ctx.scale(scale, scale);
+      shape(ctx, spawn.type === "miniboss" ? "#c78dff" : "#f74c52", -15, -11, -10, -13, 15, 11, 11, 14);
+      shape(ctx, spawn.type === "miniboss" ? "#a255ee" : "#dd3d4c", 15, -14, 14, -9, -14, 14, -10, 6);
       ctx.restore();
     }
     for (const zone of g.zones) warningRing(ctx, zone.x, zone.y, zone.radius, 1 - zone.timer / zone.total,
@@ -1376,10 +1568,23 @@
       if (e.hp <= 0) continue;
       if (e.stage === "fuse") warningRing(ctx, e.x, e.y, 85, 1 - e.wind / e.windTotal, "#f64545");
       else if (e.stage === "wind") warningRing(ctx, e.x, e.y, 34, 1 - e.wind / e.windTotal, "#ee555a");
-      else if (e.stage === "ninja_wind") {
-        const dx = Math.cos(e.aim) * ninjaReach;
-        const dy = Math.sin(e.aim) * ninjaReach;
-        const hit = A.trace(e.x, e.y, e.x + dx, e.y + dy, e.r - 2);
+      else if (e.stage === "lightning_ring") warningRing(ctx, e.x, e.y, 65, 1 - e.wind / e.windTotal, "#ba79ff");
+      else if (e.stage === "ninja_wind" || e.stage === "lightning_wind" || e.stage === "lightning_charge") {
+        const lightning = e.stage !== "ninja_wind";
+        const reach = lightning ? lightningReach : ninjaReach;
+        const dx = Math.cos(e.aim) * reach;
+        const dy = Math.sin(e.aim) * reach;
+        const hit = A.rushLimit(e, dx, dy);
+        if (lightning) {
+          ctx.save();
+          ctx.translate(e.x, e.y);
+          ctx.rotate(e.aim);
+          ctx.fillStyle = e.stage === "lightning_charge" ? "#a152ff24" : "#a152ff50";
+          ctx.fillRect(0, -e.r, reach * hit, e.r * 2);
+          electricArc(ctx, reach * hit, "#a152ff", g.time * 18);
+          ctx.restore();
+          continue;
+        }
         ctx.strokeStyle = e.wind < .2 ? "#f1c2ff" : "#b06aff";
         ctx.lineWidth = 2 + 3 * (1 - e.wind / e.windTotal);
         ctx.beginPath();
@@ -1402,7 +1607,7 @@
         if (e.combo === 2) {
           const dx = Math.cos(e.aim) * 228;
           const dy = Math.sin(e.aim) * 228;
-          const hit = A.trace(e.x, e.y, e.x + dx, e.y + dy, e.r - 2);
+          const hit = A.rushLimit(e, dx, dy);
           ctx.strokeStyle = "#fa424759";
           ctx.lineWidth = 36;
           ctx.beginPath();
@@ -1431,6 +1636,19 @@
       } else if (s.type === "fan") {
         shape(ctx, "#ae334b", -21, 0, 3, -2.2, 12, 0, 3, 2.2);
         shape(ctx, "#ffd39b", -9, .25, 4, -1.1, 12, 0, 4, 1.1);
+      } else if (s.type === "bow") {
+        shape(ctx, "#e99e4165", -61, 0, -8, -5, 15, 0, -8, 5);
+        shape(ctx, s.color, -30, -1, 7, -1, 7, -4, 17, 0, 7, 4, 7, 1, -30, 1);
+        shape(ctx, "#efad56", -31, -5, -22, -4, -17, 0, -22, 4, -31, 5, -27, 0);
+        shape(ctx, "#fff3ca", 7, -1, 17, 0, 7, 1);
+      } else if (s.type === "chain") {
+        ctx.translate(-32, 0);
+        electricArc(ctx, 31, "#a269ffa8", s.life * 36);
+        ctx.translate(32, 0);
+        ctx.rotate(s.life * 28);
+        crescent(ctx, 12, "#9154e9", .58);
+        crescent(ctx, 11, s.color, .35);
+        oval(ctx, 0, 0, 2.7, 2.7, "#e9dcff");
       } else if (s.type === "parry") {
         shape(ctx, "#b8473b", -58, 0, -7, -6, 13, 0, -7, 6);
         shape(ctx, "#ffc16c", -40, 0, -4, -3.1, 12, 0, -4, 3.1);
@@ -1438,8 +1656,8 @@
       } else if (s.type === "moon") {
         crescent(ctx, 13, s.color);
       } else if (s.type === "orb") {
-        oval(ctx, 0, 0, 8, 6, "#b6264e");
-        oval(ctx, 1, 0, 4.8, 3.6, "#ff8971");
+        oval(ctx, 0, 0, 8, 6, s.spin ? "#8651ee" : "#b6264e");
+        oval(ctx, 1, 0, 4.8, 3.6, s.spin ? "#ead4ff" : "#ff8971");
       } else {
         shape(ctx, s.color, -22, -1, -2, -2, s.r + 4, 0, -2, 2);
         oval(ctx, 1, 0, s.r * .72, s.r * .49, s.hostile ? "#ffc0a8" : "#fff6d6");
@@ -1469,6 +1687,22 @@
     ctx.restore();
   }
 
+  function electricArc(ctx, length, color, flicker) {
+    const segments = Math.max(3, Math.ceil(length / 18));
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    for (let index = 1; index < segments; index++) {
+      ctx.lineTo(length * index / segments, Math.sin(index * 13 + flicker) * Math.min(8, length * .24));
+    }
+    ctx.lineTo(length, 0);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 5;
+    ctx.stroke();
+    ctx.strokeStyle = "#f0ddff";
+    ctx.lineWidth = 1.35;
+    ctx.stroke();
+  }
+
   function effects(ctx, list) {
     for (const fx of list) {
       const t = 1 - fx.life / fx.total;
@@ -1476,7 +1710,11 @@
       ctx.save();
       ctx.translate(fx.x, fx.y);
       ctx.globalAlpha = 1 - t;
-      if (fx.type === "ink") {
+      if (fx.type === "chain" || fx.type === "violet_trail") {
+        ctx.rotate(fx.direction);
+        if (fx.type === "violet_trail") ctx.translate(-r, 0);
+        electricArc(ctx, r, fx.color, t * 8);
+      } else if (fx.type === "ink") {
         ctx.rotate(fx.direction);
         oval(ctx, -12, 0, 38, 13, fx.color);
         oval(ctx, -19, -5, 27, 5, "#6f263a");
@@ -1569,7 +1807,7 @@
       actors.sort((a, b) => a.y - b.y);
       for (const actor of actors) {
         if (actor === game.player) samurai(ctx, actor, game, time);
-        else demon(ctx, actor);
+        else demon(ctx, actor, time);
       }
       drawShots(ctx, game.shots);
       const target = game.lockedTarget;

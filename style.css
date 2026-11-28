@@ -128,7 +128,11 @@ button:focus-visible { outline: 2px solid #ffd7a5; outline-offset: 3px; }
   left: 50%;
   transform: translateX(-50%);
   color: var(--gold);
-  letter-spacing: .06em;
+  max-width: 48%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: clamp(8px, 1.48cqw, 20px);
+  letter-spacing: .035em;
   white-space: nowrap;
   padding: .19em 1em;
   border-block: 1px solid var(--gold-line);
@@ -142,6 +146,9 @@ button:focus-visible { outline: 2px solid #ffd7a5; outline-offset: 3px; }
 #boss-fill { display: block; background: #ed524e; width: 100%; height: 100%; transform-origin: left; }
 #boss.enraged { color: #ff8d78; }
 #boss.enraged #boss-fill { background: #ff302b; box-shadow: 0 0 .8cqw #ff493d; }
+#boss.miniboss { color: #e6c9ff; }
+#boss.miniboss > div { border-color: #9873d1; background: #241a3e; }
+#boss.miniboss #boss-fill { background: #ae77f4; box-shadow: 0 0 .8cqw #ad67ff; }
 #announcement {
   pointer-events: none;
   left: 50%;
@@ -266,6 +273,8 @@ h1 {
 }
 #difficulty input:focus-visible + span { outline: 2px solid #ffd7a5; outline-offset: 2px; }
 #choices { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 1.2cqw; }
+.weapon-select #panel { width: min(94%, 1080px); padding-inline: min(2.65cqw, 32px); }
+.weapon-select #choices { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: min(.85cqw, 12px); }
 .choice {
   position: relative;
   padding: 1.1cqw .85cqw;
@@ -279,9 +288,11 @@ h1 {
   transition: transform .16s ease, border-color .16s ease, box-shadow .16s ease;
 }
 .choice:hover, .choice:focus-visible { transform: translateY(-.36cqw); border-color: var(--gold-line); box-shadow: 0 .55cqw 1.2cqw #0008; }
-.weapon-card svg { width: 8.9cqw; height: 6cqw; color: #c7eee0; filter: drop-shadow(0 2px 3px #0009); }
+.weapon-card svg { width: 8.9cqw; max-width: 100%; height: auto; color: #c7eee0; filter: drop-shadow(0 2px 3px #0009); }
 .weapon-card:nth-child(2) svg { color: #e8f8ed; }
 .weapon-card:nth-child(3) svg { color: var(--gold); }
+.weapon-card:nth-child(4) svg { color: #ffd88a; }
+.weapon-card:nth-child(5) svg { color: #c2a6ff; }
 .choice .weapon-tag { color: var(--gold); letter-spacing: .07em; white-space: nowrap; }
 .blessing-card { min-height: 10cqw; padding-top: 2.3cqw; }
 .blessing-badge {
@@ -295,6 +306,28 @@ h1 {
 }
 .choice strong { font-size: clamp(10px, 2.03cqw, 26px); }
 .choice span, #records, #controls { font-size: clamp(8px, 1.26cqw, 17px); color: #dbc3af; }
+.weapon-select .weapon-card { min-width: 0; padding-inline: min(.48cqw, 8px); }
+.weapon-select .weapon-card strong { font-size: clamp(10px, 1.85cqw, 23px); }
+.weapon-select .weapon-card span { font-size: clamp(8px, 1.24cqw, 15px); }
+.choice.cursed-card {
+  border-color: #a34153;
+  background: radial-gradient(ellipse at top, #68253899, transparent 72%), linear-gradient(155deg, #361923, #170e18);
+  animation: curse-glow 2.4s ease-in-out infinite alternate;
+}
+.choice .curse-label {
+  position: absolute;
+  top: .4cqw;
+  left: .45cqw;
+  padding: .05em .4em;
+  border: 1px solid #b64459;
+  color: #ffc4c9;
+  background: #641e32;
+}
+#blessings-bar .cursed { border-color: #e7647e; box-shadow: inset 0 0 .45cqw #d7316380; background: #481b2c; }
+@keyframes curse-glow {
+  from { box-shadow: inset 0 0 .7cqw #a62a4138; }
+  to { box-shadow: inset 0 0 1.7cqw #d13e5d65, 0 0 .65cqw #bc34564d; }
+}
 #records, #controls { margin: 1.35cqw 0 0; }
 #controls { color: #bd9d92; }
 #rotate { display: none; }
@@ -306,5 +339,6 @@ h1 {
 }
 @media (prefers-reduced-motion: reduce) {
   #intent.ready, #intent.ready #intent-fill, #btn-dash.ultimate-ready { animation: none; }
+  .choice.cursed-card { animation: none; }
   .choice { transition: none; }
 }
