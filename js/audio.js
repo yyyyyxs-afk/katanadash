@@ -39,7 +39,11 @@ window.Katana = window.Katana || {};
 
   const sounds = {
     dash(t) { brush(t, 5200, .18, .28); tone(t, 780, 170, .19, .12, "triangle"); },
-    parry(t) { tone(t, 2210, 1710, .22, .2, "triangle"); tone(t, 3640, 2920, .14, .13); },
+    parry(t, step) {
+      const pitch = 2 ** ((step - 1) / 12);
+      tone(t, 1980 * pitch, 2390 * pitch, .16, .18, "triangle");
+      tone(t + .019, 3090 * pitch, 3850 * pitch, .12, .11);
+    },
     intentMax(t) {
       brush(t, 7200, .075, .11);
       tone(t, 1710, 2680, .16, .13, "triangle");
@@ -47,13 +51,11 @@ window.Katana = window.Katana || {};
       tone(t + .09, 4790, 4630, .21, .065);
     },
     ultimate(t) {
-      tone(t, 154, 32, .37, .38, "triangle");
-      brush(t, 1000, .35, .28);
-      brush(t + .025, 6500, .32, .31);
-      tone(t + .035, 1220, 210, .24, .13, "triangle");
-      tone(t + .19, 2380, 2080, .19, .115, "triangle");
-      tone(t + .24, 3590, 3350, .22, .055);
+      tone(t, 118, 53, .19, .16, "triangle");
+      brush(t, 7000, .12, .23);
+      tone(t + .016, 1920, 760, .17, .12, "triangle");
     },
+    sheathe(t) { tone(t, 2860, 2350, .17, .11); tone(t + .025, 3970, 3700, .12, .05); },
     clang(t) { brush(t, 6300, .065, .15); tone(t, 2490, 1840, .13, .12, "triangle"); },
     kunai(t) { tone(t, 740, 310, .075, .09, "triangle"); },
     slash(t) { brush(t, 3300, .18, .17); tone(t, 470, 145, .15, .09); },
@@ -107,8 +109,8 @@ window.Katana = window.Katana || {};
       playing = active;
       boss = finalWave;
     },
-    play(name) {
-      if (context && context.state === "running" && !muted) sounds[name](context.currentTime);
+    play(name, step = 1) {
+      if (context && context.state === "running" && !muted) sounds[name](context.currentTime, step);
     },
     tick() {
       if (!playing || !context || context.state !== "running" || muted) return;

@@ -10,6 +10,7 @@
     dash: byId("btn-dash"), dashTitle: byId("dash-title"), dashMask: byId("dash-mask"), dashCount: byId("dash-count"),
     announcement: byId("announcement"), overlay: byId("overlay"), eyebrow: byId("eyebrow"),
     heading: byId("heading"), description: byId("description"), choices: byId("choices"), difficulty: byId("difficulty"),
+    reroll: byId("btn-reroll"),
     records: byId("records"), controls: byId("controls"), rotate: byId("rotate"), closeRotate: byId("btn-rotate")
   };
   const ctx = ui.arena.getContext("2d");
@@ -44,7 +45,7 @@
   let dashKey = "";
   let waveKey = "";
   let intentKey = "";
-  let blessingCount = -1;
+  let blessingWave = 0;
   let announceUntil = 0;
   let resultUntil = 0;
   let dashQueued = false;
@@ -57,6 +58,7 @@
   const moveKeys = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
   const dashKeys = new Set(["Space", "ShiftLeft", "ShiftRight"]);
   const step = 1 / 60;
+  const categoryNames = { skill: "剑技", relic: "御守", rune: "铭文", cursed: "妖刀", supply: "补给" };
   const weaponShapes = {
     kunai: '<path d="M28 52 48 29l8-2 23-17-12 26-8 3-23 20z"/><path d="m48 29 11 10m-6-5 26-24M35 52l-5 5" fill="none" stroke="#20343d" stroke-width="2"/><circle cx="25" cy="59" r="6" fill="none" stroke="currentColor" stroke-width="3"/>',
     slash: '<path d="M37 43Q63 37 88 12 78 36 40 48z"/><path d="m14 54 21-10 3 5-21 10zM32 41l5-2 7 13-5 3z"/><path d="M44 45Q69 36 84 18" fill="none" stroke="#577f85" stroke-width="1.5"/>',
@@ -109,6 +111,7 @@
     ui.heading.textContent = heading;
     ui.description.textContent = description;
     ui.difficulty.hidden = mode !== "home";
+    ui.reroll.hidden = mode !== "blessing";
     ui.records.textContent = footer;
     ui.records.hidden = !footer;
     ui.controls.textContent = controls;
@@ -122,20 +125,22 @@
       if (decoration?.weapon) {
         button.classList.add("weapon-card");
         button.innerHTML = `<svg viewBox="0 0 100 68" fill="currentColor" aria-hidden="true" focusable="false">${weaponShapes[decoration.weapon]}</svg>`;
-      } else if (decoration?.badge) {
+      } else if (decoration?.category) {
+        const meta = document.createElement("span");
+        const label = document.createElement("span");
+        const level = document.createElement("span");
         const badge = document.createElement("i");
-        button.classList.add("blessing-card");
+        button.classList.add("blessing-card", `reward-${decoration.category}`);
+        meta.className = "blessing-meta";
+        label.className = "blessing-category";
+        label.textContent = categoryNames[decoration.category];
+        level.className = "blessing-level";
+        level.textContent = decoration.level;
         badge.className = "blessing-badge";
         badge.setAttribute("aria-hidden", "true");
         badge.textContent = decoration.badge;
-        button.append(badge);
-        if (decoration.cursed) {
-          const label = document.createElement("span");
-          label.className = "curse-label";
-          label.textContent = "妖刀";
-          button.classList.add("cursed-card");
-          button.append(label);
-        }
+        meta.append(label, level);
+        button.append(meta, badge);
       }
       title.textContent = name;
       button.append(title);
@@ -167,7 +172,7 @@
     const choices = Object.entries(K.weapons).map(([id, w]) => [w.name, w.info, () => {
       game = new K.Game(id, difficulty, change);
       healthKey = ammoKey = dashKey = waveKey = intentKey = "";
-      blessingCount = -1;
+      blessingWave = 0;
       game.beginWave();
     }, { weapon: id, tag: w.tag }]);
     menu("K A T A N A D A S H", "一闪", `${stage.name} · 选一把武器，破六重妖阵`, choices, recordLine(difficulty),
@@ -222,19 +227,34 @@
       showBattle();
     } else if (event === "blessing") {
       mode = "blessing";
-      const choices = game.offer().map(id => {
-        const blessing = K.blessings[id];
-        return [blessing.title, blessing.info, () => game.bless(id), { badge: blessing.icon, cursed: blessing.cursed }];
-      });
-      menu(`第 ${game.wave} 关守住了`, "择一祝福", "选定后进入下一关", choices);
+      showBlessings(game.offer());
     } else {
       mode = "result";
       resultUntil = performance.now() + (event === "win" ? 360 : 270);
     }
   }
 
+  function showBlessings(offers) {
+    const choices = offers.map(id => {
+      const { title, icon, category, maxLevel, tiers } = K.blessings[id];
+      const current = game.level(id);
+      const level = !maxLevel ? "一次性" : current ? `Lv.${current} → Lv.${current + 1}` : "新获得";
+      return [title, tiers[current], () => game.bless(id), { badge: icon, category, level }];
+    });
+    menu(`第 ${game.wave} 关守住了`, "择一祝福", "选定后进入下一关", choices);
+    ui.reroll.textContent = `换一批（剩余 ${game.rerolls}）`;
+    ui.reroll.disabled = !game.rerolls;
+  }
+
+  ui.reroll.addEventListener("click", () => {
+    K.audio.unlock();
+    showBlessings(game.reroll());
+  });
+
   function result() {
     const won = game.phase === "win";
+    game.iaiFlash = 0;
+    game.flash = 0;
     mode = "settled";
     const heading = won ? "破阵通关" : "阵中折刃";
     const detail = `${game.rules.name} · 第 ${game.wave} 关 · 本局弹反 ${game.parries} 次`;
@@ -280,7 +300,7 @@
       ui.ammoLabel.textContent = p.reload ? "装弹 0%" : ammo;
     }
     if (p.reload) {
-      const progress = 1 - p.reload / K.playerRules.reload;
+      const progress = 1 - p.reload / game.reloadTime;
       ui.reloadFill.style.transform = `scaleX(${progress})`;
       const label = `装弹 ${Math.floor(progress * 100)}%`;
       if (ui.ammoLabel.textContent !== label) ui.ammoLabel.textContent = label;
@@ -305,18 +325,23 @@
       ui.dashCount.textContent = charges;
       ui.dash.setAttribute("aria-label", `${ready ? "真·一闪就绪" : "一闪滑铲"}，充能 ${charges}`);
     }
-    if (blessingCount !== game.blessings.size) {
-      blessingCount = game.blessings.size;
-      ui.blessings.hidden = !blessingCount;
+    if (blessingWave !== game.wave) {
+      blessingWave = game.wave;
+      ui.blessings.hidden = !game.blessings.size;
       ui.blessings.replaceChildren();
-      for (const id of game.blessings) {
-        const { icon, title, cursed } = K.blessings[id];
+      for (const [id, level] of game.blessings) {
+        const { icon, title, category, tiers } = K.blessings[id];
         const badge = document.createElement("span");
+        badge.className = `reward-${category}`;
         badge.textContent = icon;
-        if (cursed) badge.classList.add("cursed");
-        badge.title = title;
+        if (level > 1) {
+          const count = document.createElement("small");
+          count.textContent = level;
+          badge.append(count);
+        }
+        badge.title = `${title} Lv.${level} · ${tiers[level - 1]}`;
         badge.setAttribute("role", "img");
-        badge.setAttribute("aria-label", title);
+        badge.setAttribute("aria-label", badge.title);
         ui.blessings.append(badge);
       }
     }
@@ -451,6 +476,8 @@
           game.time += elapsed;
           for (const fx of game.fx) fx.life = Math.max(0, fx.life - elapsed);
           game.shake = Math.max(0, game.shake - elapsed * 30);
+          game.iaiFlash = Math.max(0, game.iaiFlash - elapsed);
+          game.flash = Math.max(0, game.flash - elapsed);
         }
       }
     }

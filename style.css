@@ -111,18 +111,36 @@ button:focus-visible { outline: 2px solid #ffd7a5; outline-offset: 3px; }
 #intent-fill { background: linear-gradient(90deg, var(--vermilion), var(--ember), var(--gold)); }
 #intent.ready { border-color: var(--gold); color: var(--pale-gold); animation: seal-pulse 1.25s ease-in-out infinite alternate; }
 #intent.ready #intent-fill { background: linear-gradient(110deg, var(--vermilion), var(--pale-gold), var(--vermilion)); background-size: 200% 100%; animation: intent-flow 1.2s linear infinite; }
-#blessings-bar { display: flex; gap: .32cqw; width: max-content; padding: .2cqw .32cqw; }
-#blessings-bar span {
+#blessings-bar {
+  --blessing-size: max(12px, 2.05cqw);
+  display: flex;
+  flex-wrap: wrap;
+  gap: .32cqw;
+  width: max-content;
+  max-width: calc(13 * var(--blessing-size) + 4.6cqw);
+  padding: .2cqw .32cqw;
+}
+#blessings-bar > span {
+  position: relative;
+  flex: 0 0 var(--blessing-size);
   display: grid;
   place-items: center;
-  width: max(12px, 2.05cqw);
-  height: max(12px, 2.05cqw);
+  height: var(--blessing-size);
   font-size: .72em;
   line-height: 1;
-  border: 1px solid var(--gold-line);
+  border: 1px solid var(--reward-color);
   background: var(--lacquer);
 }
-@media (hover: hover) { #blessings-bar span { pointer-events: auto; } }
+#blessings-bar small {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  padding: .05em .18em;
+  background: var(--ink);
+  color: var(--reward-color);
+  font: 700 .78em/1 system-ui, sans-serif;
+}
+@media (hover: hover) { #blessings-bar > span { pointer-events: auto; } }
 #wave {
   top: 4%;
   left: 50%;
@@ -294,40 +312,43 @@ h1 {
 .weapon-card:nth-child(4) svg { color: #ffd88a; }
 .weapon-card:nth-child(5) svg { color: #c2a6ff; }
 .choice .weapon-tag { color: var(--gold); letter-spacing: .07em; white-space: nowrap; }
-.blessing-card { min-height: 10cqw; padding-top: 2.3cqw; }
-.blessing-badge {
-  position: absolute;
-  right: .45cqw;
-  top: .4cqw;
-  font: normal clamp(9px, 1.48cqw, 21px)/1.3 system-ui;
-  padding: 0 .23em;
-  border: 1px solid var(--gold-line);
+.choice.blessing-card {
+  min-height: 10cqw;
+  padding: .7cqw .85cqw 1.1cqw;
+  align-content: start;
+  border-top-color: var(--reward-color);
+}
+.reward-skill { --reward-color: #e1a378; }
+.reward-relic { --reward-color: #a9c8a3; }
+.reward-rune { --reward-color: #aebddd; }
+.reward-cursed { --reward-color: #ee8796; }
+.reward-supply { --reward-color: #d8c08c; }
+.blessing-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .45em;
+  width: 100%;
+}
+.choice .blessing-category {
+  padding: .05em .35em;
+  border: 1px solid var(--reward-color);
+  color: var(--reward-color);
   background: var(--ink);
+  white-space: nowrap;
+}
+.choice .blessing-level { color: #d2bba9; white-space: nowrap; }
+.blessing-badge {
+  font: normal clamp(13px, 2.1cqw, 28px)/1.18 system-ui;
 }
 .choice strong { font-size: clamp(10px, 2.03cqw, 26px); }
 .choice span, #records, #controls { font-size: clamp(8px, 1.26cqw, 17px); color: #dbc3af; }
 .weapon-select .weapon-card { min-width: 0; padding-inline: min(.48cqw, 8px); }
 .weapon-select .weapon-card strong { font-size: clamp(10px, 1.85cqw, 23px); }
 .weapon-select .weapon-card span { font-size: clamp(8px, 1.24cqw, 15px); }
-.choice.cursed-card {
-  border-color: #a34153;
-  background: radial-gradient(ellipse at top, #68253899, transparent 72%), linear-gradient(155deg, #361923, #170e18);
-  animation: curse-glow 2.4s ease-in-out infinite alternate;
-}
-.choice .curse-label {
-  position: absolute;
-  top: .4cqw;
-  left: .45cqw;
-  padding: .05em .4em;
-  border: 1px solid #b64459;
-  color: #ffc4c9;
-  background: #641e32;
-}
-#blessings-bar .cursed { border-color: #e7647e; box-shadow: inset 0 0 .45cqw #d7316380; background: #481b2c; }
-@keyframes curse-glow {
-  from { box-shadow: inset 0 0 .7cqw #a62a4138; }
-  to { box-shadow: inset 0 0 1.7cqw #d13e5d65, 0 0 .65cqw #bc34564d; }
-}
+.choice.reward-cursed { background: linear-gradient(155deg, #3c1b28, #190e16); }
+#btn-reroll { margin-top: 1.1cqw; padding: .4em .95em; font-size: clamp(10px, 1.42cqw, 18px); }
+#btn-reroll:disabled { opacity: .48; cursor: default; }
 #records, #controls { margin: 1.35cqw 0 0; }
 #controls { color: #bd9d92; }
 #rotate { display: none; }
@@ -339,6 +360,5 @@ h1 {
 }
 @media (prefers-reduced-motion: reduce) {
   #intent.ready, #intent.ready #intent-fill, #btn-dash.ultimate-ready { animation: none; }
-  .choice.cursed-card { animation: none; }
   .choice { transition: none; }
 }
