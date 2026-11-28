@@ -11,7 +11,8 @@ window.Katana = window.Katana || {};
   const scores = [
     { scale: [220, 246.94, 261.63, 329.63, 349.23], phrase: [0, -1, 2, 3, 4, -1, 3, 2, 1, -1, 2, 4, 3, 2, 1, 0], step: .235 },
     { scale: [261.63, 277.18, 349.23, 392, 415.30], phrase: [4, 2, -1, 1, 0, 1, 3, -1, 4, 3, 2, -1, 1, 0, 2, 1], step: .177 },
-    { scale: [130.81, 155.56, 174.61, 196, 233.08], phrase: [0, -1, 0, 3, 1, -1, 0, -1, 2, 3, 4, -1, 3, 1, 0, -1], step: .216 }
+    { scale: [130.81, 155.56, 174.61, 196, 233.08], phrase: [0, -1, 0, 3, 1, -1, 0, -1, 2, 3, 4, -1, 3, 1, 0, -1], step: .216 },
+    { scale: [293.66, 329.63, 369.99, 440, 493.88], phrase: [4, -1, 2, 0, -1, 1, 2, -1, 3, 4, -1, 2, 1, -1, 0, -1], step: .255 }
   ];
 
   function tone(at, frequency, end, length, volume, type = "sine") {
@@ -151,6 +152,21 @@ window.Katana = window.Katana || {};
       brush(t + .035, 1500, .24, .09);
     },
     cart(t) { brush(t, 1300, .25, .28); tone(t, 250, 75, .17, .13, "square"); },
+    musket(t) {
+      brush(t, 7600, .07, .46);
+      brush(t + .012, 1900, .22, .24);
+      tone(t, 210, 42, .17, .3, "triangle");
+    },
+    frost_cast(t) {
+      for (const [i, pitch] of [1320, 1980, 2640].entries()) {
+        tone(t + i * .035, pitch, pitch * .94, .19, .072, "triangle");
+      }
+    },
+    brazier(t) {
+      brush(t, 520, .5, .4);
+      brush(t + .045, 4100, .26, .22);
+      tone(t, 123, 32, .37, .28, "triangle");
+    },
     hurt(t) { tone(t, 190, 57, .23, .2, "triangle"); },
     wave(t) { scores[stage].scale.slice(0, 4).forEach((note, i) => tone(t + i * .08, note * 2, note * 2, .23, .1, "triangle")); }
   };
@@ -205,6 +221,10 @@ window.Katana = window.Katana || {};
           } else if (stage === 1) {
             tone(nextBeat, pitch * .97, pitch, .19, .054);
             brush(nextBeat, pitch * 3, .13, .034);
+          } else if (stage === 3) {
+            tone(nextBeat, pitch * 2, pitch * 1.985, .32, .055, "triangle");
+            tone(nextBeat + .018, pitch * 4, pitch * 4, .18, .018);
+            if (beat % 4 === 0) tone(nextBeat + .06, pitch * 6, pitch * 5.99, .27, .012);
           } else {
             tone(nextBeat, pitch, pitch * .986, .26, .055, "triangle");
           }

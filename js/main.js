@@ -31,6 +31,7 @@
   const dailyRecords = new Map();
   const seals = new Set();
   const clearedWeapons = new Set();
+  const swordSaintWeapons = new Set();
   const slainBosses = new Set();
   const generals = Object.values(K.journey).filter(chapter => chapter.boss);
   const sealNotices = [];
@@ -54,6 +55,9 @@
     }
     if (Array.isArray(saved?.clearedWeapons)) {
       for (const id of saved.clearedWeapons) if (Object.hasOwn(K.weapons, id)) clearedWeapons.add(id);
+    }
+    if (Array.isArray(saved?.swordSaintWeapons)) {
+      for (const id of saved.swordSaintWeapons) if (Object.hasOwn(K.weapons, id)) swordSaintWeapons.add(id);
     }
     if (Array.isArray(saved?.slainBosses)) {
       for (const { boss } of generals) if (saved.slainBosses.includes(boss)) slainBosses.add(boss);
@@ -194,7 +198,10 @@
 
   function saveSeals() {
     try {
-      localStorage.setItem(sealKey, JSON.stringify({ seals: [...seals], clearedWeapons: [...clearedWeapons], slainBosses: [...slainBosses] }));
+      localStorage.setItem(sealKey, JSON.stringify({
+        seals: [...seals], clearedWeapons: [...clearedWeapons],
+        swordSaintWeapons: [...swordSaintWeapons], slainBosses: [...slainBosses]
+      }));
     } catch {
       // Keep this session's seal progress in memory.
     }
@@ -224,15 +231,13 @@
   function restoreRecordSeals() {
     const { ronin, shura } = records;
     const count = seals.size;
-    if (ronin.wins || shura.wins) seals.add("first_clear");
-    if (shura.wins) seals.add("shura_clear");
     if (Math.max(ronin.parries, shura.parries) >= 20) seals.add("parry_master");
-    if (Math.max(ronin.wave, shura.wave) > 12) seals.add("endless_12");
-    if (clearedWeapons.size === Object.keys(K.weapons).length) seals.add("all_weapons");
+    if (swordSaintWeapons.size === Object.keys(K.weapons).length) seals.add("all_weapons");
     const bossCount = slainBosses.size;
     const reached = Math.max(ronin.wave, shura.wave);
     for (const [wave, chapter] of Object.entries(K.journey)) {
-      if (chapter.boss && (ronin.wins || shura.wins || reached > Number(wave))) slainBosses.add(chapter.boss);
+      if (chapter.boss && Number(wave) < K.waves.length &&
+          (ronin.wins || shura.wins || reached > Number(wave))) slainBosses.add(chapter.boss);
     }
     if (seals.size !== count || slainBosses.size !== bossCount) saveSeals();
   }
@@ -281,7 +286,7 @@
       ui.journey.textContent = `无尽修罗 · 第 ${Math.max(K.waves.length + 1, game.wave)} 关`;
       return;
     }
-    const current = game.wave + Number(mode === "blessing");
+    const current = game.wave + Number(mode === "blessing" || mode === "interlude");
     for (let wave = 1; wave <= K.waves.length; wave++) {
       const chapter = K.journey[wave];
       const node = document.createElement("span");
@@ -293,7 +298,7 @@
       if (wave === current) node.setAttribute("aria-current", "step");
       const state = wave < current ? "，已通过" : wave === current ? "，当前" : "";
       node.setAttribute("aria-label", `第 ${wave} 关${chapter?.boss ? ` · ${K.enemies[chapter.boss].name}` : ""}${state}`);
-      if (wave === 4 || wave === 7) node.classList.add("act-start");
+      if (wave > 1 && (wave - 1) % 3 === 0) node.classList.add("act-start");
       ui.journey.append(node);
     }
   }
@@ -330,7 +335,7 @@
       price.textContent = full ? "已满级" : `${cost} 魂火`;
       button.disabled = full || game.souls < cost;
     }
-    ui.reroll.textContent = game.rerolls ? "换一批（免费 1 次）" : `换一批（${game.rerollPrice} 魂火）`;
+    ui.reroll.textContent = game.rerolls ? `换一批（免费 ${game.rerolls} 次）` : `换一批（${game.rerollPrice} 魂火）`;
     ui.reroll.disabled = game.souls < game.rerollPrice;
   }
 
@@ -361,6 +366,7 @@
   function menu(eyebrow, heading, description, options, footer = "", controls = "") {
     ui.overlay.hidden = false;
     ui.overlay.classList.toggle("weapon-select", mode === "home");
+    ui.overlay.classList.toggle("interlude", mode === "interlude");
     ui.hud.hidden = true;
     ui.dash.hidden = true;
     ui.stick.hidden = true;
@@ -377,7 +383,7 @@
     ui.reroll.hidden = mode !== "blessing";
     ui.sealButton.hidden = mode !== "home";
     ui.sealGrid.hidden = mode !== "seals";
-    ui.journey.hidden = mode !== "blessing" && mode !== "pause";
+    ui.journey.hidden = mode !== "blessing" && mode !== "pause" && mode !== "interlude";
     ui.slots.hidden = ui.forge.hidden = mode !== "blessing";
     ui.quest.hidden = mode !== "home";
     if (!ui.journey.hidden) updateJourney();
@@ -475,7 +481,7 @@
       `WASD / 方向键 / 拖拽移动　·　空格 / Shift 一闪　·　Esc 暂停　·　${touchControls}`;
     const description = trial
       ? `📅 今日试炼 · ${trial.date} · ${selectedHero.short} + ${K.weapons[trial.weapon].name} · ${trial.affix.label}`
-      : "赤月降临 · 拔刀斩三将，破三幕九阵";
+      : "赤月降临 · 拔刀斩四将，破四幕十二阵";
     menu("K A T A N A D A S H", "一闪", description, choices,
       trial ? dailyRecordLine(trial.date) : recordLine(selectedDifficulty), controls);
     ui.overlay.classList.toggle("locked-kit", Boolean(kit));
@@ -585,27 +591,31 @@
         game.endless ? "" : K.journey[game.wave].story, 1.65);
       ui.boss.classList.toggle("hime", type === "hime");
       ui.boss.classList.toggle("miniboss", type === "miniboss");
+      ui.boss.classList.toggle("sword-saint", type === "sword_saint");
       ui.boss.firstElementChild.textContent = name;
       return;
     }
     if (event === "reinforcement" || event === "enrage") {
-      if (event === "reinforcement") announce(`第 ${game.round} 阵增援！`, "", 1.25, "reinforcement");
-      else announce("赤鬼狂化！", "", 1.65);
-      if (event === "enrage") {
+      if (event === "reinforcement") {
+        const altar = game.bloodAltar && game.round === 2 ? "血战妖坛 · 两名金角精英来袭" : "";
+        announce(`第 ${game.round} 阵增援！`, altar, 1.25, "reinforcement");
+      } else {
+        const saint = id === "sword_saint";
+        announce(saint ? "白银剑圣 · 剑意极寒！" : "赤鬼狂化！", "", 1.65, saint ? "saint-enrage" : "");
         ui.boss.classList.add("enraged");
-        ui.boss.firstElementChild.textContent = "赤鬼大将 · 狂化";
+        ui.boss.firstElementChild.textContent = saint ? "白银剑圣 · 剑圣极意" : "赤鬼大将 · 狂化";
       }
       return;
     }
     saveRecord(event === "win");
     if (event === "win") {
-      if (!clearedWeapons.has(game.weapon)) {
-        clearedWeapons.add(game.weapon);
+      if (!swordSaintWeapons.has(game.weapon)) {
+        swordSaintWeapons.add(game.weapon);
         saveSeals();
       }
       unlockSeal("first_clear");
       if (game.difficulty === "shura") unlockSeal("shura_clear");
-      if (clearedWeapons.size === Object.keys(K.weapons).length) unlockSeal("all_weapons");
+      if (swordSaintWeapons.size === Object.keys(K.weapons).length) unlockSeal("all_weapons");
     }
     clearInput();
     if (event === "wave") {
@@ -615,11 +625,13 @@
         announce("✦ 四魂共鸣 ✦", "全伤害与剑意获取 +15%", 1.85, "awakening");
         K.audio.play("awakening");
       } else announce(`${waveLabel()} · ${game.stage.name}`, story, story ? 1.65 : 1.25);
-      ui.boss.classList.remove("enraged", "miniboss", "hime");
+      ui.boss.classList.remove("enraged", "miniboss", "hime", "sword-saint");
       showBattle();
     } else if (event === "blessing") {
       mode = "blessing";
       showBlessings(game.offer());
+    } else if (event === "interlude") {
+      showInterlude();
     } else {
       mode = "result";
       ui.stick.hidden = true;
@@ -639,8 +651,20 @@
       return [title, detail, () => game.bless(id), { badge: icon, slot, level }];
     });
     const unlocking = game.endless && game.wave === K.waves.length;
+    const interlude = !game.endless && game.wave % 3 === 0;
     menu(unlocking ? "无尽修罗" : `${waveLabel()}守住了`, "佩刀镶魂",
-      unlocking ? `选一张牌进入无尽第 ${game.wave + 1} 关` : "选一张牌进入下一关", choices);
+      unlocking ? `选一张牌进入无尽第 ${game.wave + 1} 关` : interlude ? "选定刀魂后前往幕间岔路" : "选一张牌进入下一关", choices);
+  }
+
+  function showInterlude() {
+    mode = "interlude";
+    const choices = [
+      ["🔥 血战妖坛", "立得 55 魂火。下一关剑意获取 +25%，第 2 阵多两名金角精英。", () => game.takeRoute(true)],
+      game.wave === 6
+        ? ["⚔ 古锻刀炉", "随机升阶一枚已镶刀魂。无可升阶时得 40 魂火并补满盾。下一关开局扣 1 格盾。", () => game.takeRoute(false)]
+        : ["🍵 隐世茶屋", "恢复 1 格生命，补满护盾，再得 1 次免费刀魂刷新。", () => game.takeRoute(false)]
+    ];
+    menu(`${game.stage.act} · ${game.stage.name}`, "幕间岔路", "选定一条路，踏入下一幕", choices);
   }
 
   ui.reroll.addEventListener("click", () => {
@@ -658,10 +682,10 @@
     const heading = won ? "破阵通关" : game.endless ? "无尽止步" : "阵中折刃";
     const detail = `${game.hero.name} · ${game.rules.name} · ${waveLabel()} · 本局弹反 ${game.parries} 次`;
     const choices = [["再战一局", "返回备战", home]];
-    if (won) choices.unshift(["踏入无尽修罗", "继承刀魂与锻体，继续闯关", () => game.enterEndless(), { primary: true }]);
+    if (won) choices.unshift(["踏入无尽修罗", `继承刀魂与锻体，从第 ${K.waves.length + 1} 关继续`, () => game.enterEndless(), { primary: true }]);
     choices.push(["复制挑战链接", game.seed === undefined ? "以本局配置发起固定种子挑战" : "分享本局种子与配置", copyChallenge]);
     choices.push(["生成战绩卷轴", "预览并保存本局战绩", showPoster]);
-    menu(won ? "赤鬼大将已倒下" : game.stage.name, heading, detail, choices,
+    menu(won ? "白银剑圣已倒下" : game.stage.name, heading, detail, choices,
       game.trial ? dailyRecordLine(game.trial.date) : recordLine(game.difficulty));
     if (game.trial) setChallengeStatus(`📅 今日试炼 · ${game.trial.date}`);
   }

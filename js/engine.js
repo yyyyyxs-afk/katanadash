@@ -8,6 +8,11 @@
   const random = (min, max) => min + Math.random() * (max - min);
   const shieldFront = Math.cos(75 * Math.PI / 180);
   const ninjaReach = 220;
+  const lightningReach = 245;
+  const saintReach = 285;
+  const musketRange = 940;
+  const frostColor = "#c2edff";
+  const strikeRadius = 50;
   const C = K.soulCards;
   const slotIds = Object.keys(K.soulSlots);
   const soulIds = Object.keys(C).filter(id => C[id].slot);
@@ -42,6 +47,7 @@
       this.heroId = hero;
       this.hero = K.heroes[hero];
       this.seed = seed;
+      this.spawnSeed = seed ?? Date.now();
       this.trial = trial;
       this.rng = seed === undefined ? Math.random : K.createRng(seed ^ 0x9e3779b9);
       this.rewardRng = seed === undefined ? Math.random : K.createRng(seed ^ 0x85ebca6b);
@@ -67,6 +73,7 @@
       this.shots = [];
       this.fx = [];
       this.zones = [];
+      this.frostZones = [];
       this.flames = [];
       this.magma = [];
       this.ultimateQueue = [];
@@ -79,6 +86,8 @@
       this.maxParryChain = 0;
       this.parryChainTimer = 0;
       this.shieldParries = 0;
+      this.warmTimer = 0;
+      this.bloodAltar = false;
       this.shadowTimer = 0;
       this.swiftTimer = 0;
       this.chronoTimer = 0;
@@ -130,7 +139,7 @@
       this.wave++;
       this.waveDamaged = false;
       this.stage = A.setStage(this.wave);
-      this.stageIndex = Math.floor((this.wave - 1) / 3) % 3;
+      this.stageIndex = Math.floor((this.wave - 1) / 3) % 4;
       const depth = Math.max(0, this.wave - K.waves.length);
       this.enemyHp = this.rules.enemyHp * (1 + depth * .16);
       this.enemySpeed = this.rules.enemySpeed * Math.min(1.45, 1 + depth * .03);
@@ -139,11 +148,12 @@
       this.parryChain = this.parryChainTimer = this.shadowTimer = this.swiftTimer = this.chronoTimer = 0;
       this.iaiFlash = this.slowMo = this.cameraZoom = this.intentBurst = 0;
       this.shake = 0;
-      this.bulletTime = 0;
+      this.bulletTime = this.warmTimer = 0;
       this.props = A.props(this.wave);
       this.shots = [];
       this.fx = [];
       this.zones = [];
+      this.frostZones = [];
       this.flames = [];
       this.magma = [];
       this.ultimateQueue = [];
@@ -175,8 +185,8 @@
     endlessRounds(depth) {
       const pressure = Math.min(3, Math.floor((depth - 1) / 3));
       return [
-        { ronin: 4 + pressure, archer: 3, mage: 2, shield_oni: 2, oni_bomb: 2, shadow_ninja: 2, elite: 1 },
-        { ronin: 3, archer: 3, mage: 2 + pressure, shield_oni: 2, oni_bomb: 3, shadow_ninja: 3, elite: 1 },
+        { ronin: 4 + pressure, archer: 3, mage: 2, shield_oni: 2, oni_bomb: 2, shadow_ninja: 2, paper_doll: 1, snow_fox: 1, elite: 1 },
+        { ronin: 3, archer: 3, mage: 2 + pressure, shield_oni: 2, oni_bomb: 3, shadow_ninja: 3, thunder_drum: 1, musketeer: 1, elite: 1 },
         this.wave % 3 === 0
           ? { ronin: 2, archer: 2, mage: 1, shield_oni: 1, oni_bomb: 1, shadow_ninja: 1, elite: 1, [this.stage.boss]: 1 }
           : { ronin: 3, archer: 4, mage: 3, shield_oni: 3, oni_bomb: 2, shadow_ninja: 3 + pressure, elite: 2 }
@@ -200,11 +210,13 @@
       const groups = Math.ceil((entries.length - Number(bossRound)) / 3);
       const span = 9.3 + (Math.min(this.wave, K.waves.length) - 1) * .4;
       const spacing = .82 * (bossRound ? .5 : span / Math.max(1, groups - 1));
-      const pace = this.rules.tempo / this.tempo;
+      const pace = 1.16 / this.tempo;
       const seeded = this.seed !== undefined;
-      // A seeded round's layout depends on the wave and round, even if players take different routes.
+      const roundSeed = this.spawnSeed ^ Math.imul(this.wave * 4 + this.round, 0x27d4eb2d);
+      this.spawnFallbackRng = K.createRng(roundSeed ^ 0x165667b1);
+      // Resolve live prop conflicts after generating the seeded schedule.
       const layout = seeded ? {
-        rng: K.createRng(this.seed ^ Math.imul(this.wave * 4 + this.round, 0x27d4eb2d)),
+        rng: K.createRng(roundSeed),
         origin: { x: 0, y: 0 }, props: A.props(this.wave)
       } : null;
       let i = 0;
@@ -216,6 +228,49 @@
         const affix = seeded && elite ? eliteAffixes[Math.floor(layout.rng() * eliteAffixes.length)] : undefined;
         this.spawns.push({ ...point, type, elite, delay, affix });
       }
+      for (const spawn of this.spawns) {
+        if (!this.spawnClear(spawn)) Object.assign(spawn, this.relocateSpawn(spawn));
+      }
+      if (this.bloodAltar && this.round === 2) {
+        const rng = K.createRng(roundSeed ^ 0x68e31da4);
+        const lastDelay = this.spawns[this.spawns.length - 1].delay;
+        for (let i = 0; i < 2; i++) {
+          const type = rng() < .5 ? "ronin" : "shield_oni";
+          const affix = eliteAffixes[Math.floor(rng() * eliteAffixes.length)];
+          const r = K.enemies[type].r * 1.18;
+          const point = this.relocateSpawn({ r }, rng);
+          this.spawns.push({ ...point, type, elite: true, delay: lastDelay + (.65 + i * .45) * pace, affix, rng });
+        }
+      }
+    }
+
+    spawnBlockedByProp(point, props = this.props) {
+      return props.some(prop => prop.alive && K.dist(prop, point) < prop.r + point.r + 5);
+    }
+
+    spawnClear(point, ignore = point) {
+      return A.circleClear(point.x, point.y, point.r) && !this.spawnBlockedByProp(point) &&
+        !this.spawns.some(other => other !== ignore && K.dist(other, point) < other.r + point.r + 8);
+    }
+
+    relocateSpawn(spawn, rng = this.spawnFallbackRng) {
+      const p = this.player;
+      const r = spawn.r;
+      const available = point => K.dist(p, point) >= 180 && this.spawnClear(point, spawn) &&
+        !this.enemies.some(other => other.hp > 0 && K.dist(other, point) < other.r + r + 8);
+      for (let i = 0; i < 64; i++) {
+        const x = K.clamp(p.x + (rng() - .5) * 860, -A.halfW + r, A.halfW - r);
+        const y = K.clamp(p.y + (rng() - .5) * 430, -A.halfH + r, A.halfH - r);
+        const point = { x, y, r };
+        if (available(point)) return point;
+      }
+      for (let y = -A.halfH + r; y <= A.halfH - r; y += 24) {
+        for (let x = -A.halfW + r; x <= A.halfW - r; x += 24) {
+          const point = { x, y, r };
+          if (available(point)) return point;
+        }
+      }
+      throw new Error("No clear enemy spawn point");
     }
 
     spawnPoint(type, elite = false, layout = null) {
@@ -227,10 +282,10 @@
       for (let attempt = 0; attempt < 64; attempt++) {
         point = { x: p.x - 430 + rng() * 860, y: p.y - 215 + rng() * 430, r };
         A.move(point, 0, 0);
-        if (K.dist(p, point) < (type === "boss" ? 230 : 180)) continue;
+        if (K.dist(p, point) < (type === this.stage.boss ? 230 : 180)) continue;
         if (this.spawns.some(other => K.dist(other, point) < other.r + r + 8)) continue;
         if (!layout && this.enemies.some(other => other.hp > 0 && K.dist(other, point) < other.r + r + 8)) continue;
-        if (props.some(prop => prop.alive && K.dist(prop, point) < prop.r + r + 5)) continue;
+        if (this.spawnBlockedByProp(point, props)) continue;
         return point;
       }
       return point;
@@ -312,7 +367,36 @@
         this.gainIntent(35, true);
       }
       this.offered = [];
-      this.beginWave(!resonant && this.resonance);
+      const awakening = !resonant && this.resonance;
+      if (!this.endless && this.wave % 3 === 0) {
+        this.phase = "interlude";
+        this.interludeAwakening = awakening;
+        this.onChange("interlude");
+      } else this.beginWave(awakening);
+    }
+
+    takeRoute(altar) {
+      if (this.phase !== "interlude") return;
+      const p = this.player;
+      this.bloodAltar = altar;
+      if (altar) {
+        this.souls += 55;
+      } else if (this.wave === 6) {
+        const eligible = Object.values(this.bladeSlots).filter(soul => soul && soul.level < 3);
+        if (eligible.length) {
+          eligible[Math.floor(this.rewardRng() * eligible.length)].level++;
+        } else {
+          this.souls += 40;
+          p.shield = this.maxShields;
+        }
+        p.shield = Math.max(0, p.shield - 1);
+        p.shieldTimer = 0;
+      } else {
+        p.hp = Math.min(p.hp + 1, this.maxHealth);
+        p.shield = this.maxShields;
+        this.rerolls++;
+      }
+      this.beginWave(this.interludeAwakening);
     }
 
     refill() {
@@ -393,7 +477,7 @@
     gainIntent(amount, fixed = false, extra = 0) {
       const previous = this.intent;
       const gain = fixed ? amount : amount * this.hero.intentBonus;
-      this.intent = Math.min(100, previous + (gain + extra) * (this.resonance ? 1.15 : 1));
+      this.intent = Math.min(100, previous + (gain + extra) * (this.resonance ? 1.15 : 1) * (this.bloodAltar ? 1.25 : 1));
       this.intentIdle = 0;
       if (previous < 100 && this.intent === 100) {
         const p = this.player;
@@ -565,7 +649,7 @@
       if (critical) this.effect("draw_glint", p.x, p.y - 10, .22, 18, "#ff9fc6", aim);
       p.burst = 0;
       p.ammo--;
-      p.fire = w.interval / ((1 + .07 * this.forges.haste) * this.tempoBoost);
+      p.fire = w.interval / ((1 + .07 * this.forges.haste) * this.tempoBoost * (this.warmTimer ? 1.2 : 1));
       if (!p.ammo) p.reload = this.reloadTime;
       K.audio.play(this.weapon);
     }
@@ -584,7 +668,10 @@
     reflectShot(shot, scale, cast = null) {
       const target = this.target(shot, () => true);
       const direction = target ? angle(shot, target) : Math.atan2(-shot.vy, -shot.vx);
-      const blade = this.projectile(shot, direction, 1000, R.parryDamage * scale, 6, 1.15, "parry", "#ffe185", false);
+      const critical = shot.type === "bullet";
+      const blade = this.projectile(shot, direction, 1000, R.parryDamage * scale * (critical ? 1.75 : 1),
+        6, 1.15, "parry", critical ? "#ff9475" : "#ffe185", false);
+      if (critical) this.effect("text", shot.x, shot.y - 32, .85, 0, "#ffd1a3", 0, "完美狙反!");
       blade.target = target;
       blade.cast = cast;
     }
@@ -749,8 +836,10 @@
       }
       if (e.hp > 0 && e.hp < executeAt) {
         this.damage(e, e.hp, this.player, 285, "execute");
-        this.player.recharge *= .65;
-        this.effect("text", e.x, e.y - 26, .7, 0, "#ffcf80", 0, "断魂!");
+        if (!e.hp) {
+          this.player.recharge *= .65;
+          this.effect("text", e.x, e.y - 26, .7, 0, "#ffcf80", 0, "断魂!");
+        }
       }
     }
 
@@ -767,7 +856,7 @@
       p.inv = Math.max(0, p.inv - dt);
       if (p.shield < this.maxShields) {
         p.shieldTimer += dt;
-        if (p.shieldTimer >= R.shieldDelay + R.shieldInterval) {
+        if (p.shieldTimer >= (this.rules.shieldDelay ?? R.shieldDelay) + R.shieldInterval) {
           p.shield++;
           p.shieldTimer -= R.shieldInterval;
         }
@@ -853,8 +942,9 @@
       } else if (p.moving) {
         p.face = Math.atan2(input.y, input.x);
         p.stride += dt * 14;
+        const chilled = !this.warmTimer && this.frostZones.some(zone => K.dist(p, zone) <= zone.radius);
         const speed = R.speed * this.hero.speedScale * (1 + .04 * this.forges.agility) * this.tempoBoost *
-          (this.trial ? this.trial.affix.speed : 1);
+          (this.trial ? this.trial.affix.speed : 1) * (chilled ? .65 : 1);
         A.move(p, input.x * speed * dt, input.y * speed * dt);
       }
       this.updateScarf(dt);
@@ -882,11 +972,11 @@
       }
     }
 
-    hurt() {
+    hurt(pierceShield = false) {
       const p = this.player;
       if (p.inv > 0 || this.phase !== "battle" || this.finalBossDown) return;
       this.waveDamaged = true;
-      if (p.shield) p.shield--;
+      if (p.shield && !pierceShield) p.shield--;
       else p.hp--;
       p.inv = R.invulnerability;
       p.shieldTimer = 0;
@@ -916,14 +1006,16 @@
       if (this.phase !== "battle" || e.hp <= 0) return;
       const frost = e.frozen > 0 ? C.frost_step.bonus[this.level("frost_step") - 1] : 0;
       const propBoost = source === "prop" && this.resonance ? 1.15 : 1;
-      e.hp = Math.max(0, e.hp - amount * (1 + frost) * propBoost);
+      const ward = e.ward && source !== "execute" ? .55 : 1;
+      e.hp = Math.max(0, e.hp - amount * (1 + frost) * propBoost * ward);
       e.hitFlash = .19;
       if (force) this.pushEnemy(e, origin, force, cast && this.heroId === "oni_samurai");
       if (cast && this.heroId === "ronin_hero") {
         this.effect("iai_hit", e.x, e.y, .32, e.r + 16, "#fff4da", angle(origin, e));
       } else this.effect("spark", e.x, e.y, .23, e.r + 10, cast ? this.hero.ultimate.color : e.color);
       if (e.hp) {
-        if (e.type === "boss" && !e.enraged && e.hp < e.maxHp * .55) this.enrage(e);
+        if (!e.enraged && ((e.type === "boss" && e.hp < e.maxHp * .55) ||
+            (e.type === "sword_saint" && e.hp < e.maxHp * .5))) this.enrage(e);
         return;
       }
       const boss = e === this.boss;
@@ -939,7 +1031,7 @@
         if (!cast) K.audio.play("sheathe");
       } else if (!cast) this.effect("ring", e.x, e.y, .3, e.r + 17, "#ce6256");
       if (e.affix === "split") {
-        this.zones.push({ type: "split", x: e.x, y: e.y, radius: 55, timer: .42, total: .42, hostile: true });
+        this.zones.push({ type: "split", x: e.x, y: e.y, radius: 55, timer: .42, total: .42, hostile: true, rng: e.rng });
       }
       if (e === this.boss && !this.endless) this.onChange("bossSlain", e.type);
       if (e === this.boss && !this.finalBossDown) {
@@ -1017,6 +1109,22 @@
         K.audio.play("cart");
       } else if (!prop.cooldown) {
         prop.cooldown = 16;
+        if (prop.type === "brazier") {
+          const radius = 240;
+          for (const shot of this.shots) {
+            if (shot.hostile && shot.live && K.dist(prop, shot) <= radius) shot.live = false;
+          }
+          this.frostZones = this.frostZones.filter(zone => K.dist(prop, zone) > radius + zone.radius);
+          this.zones = this.zones.filter(zone => zone.type !== "frost_strike" || K.dist(prop, zone) > radius);
+          for (const e of this.enemies) {
+            if (e.hp > 0 && K.dist(prop, e) <= radius) this.damage(e, 45, prop, 490, "prop");
+          }
+          this.warmTimer = 4;
+          this.effect("flame_wave", prop.x, prop.y, .55, radius, "#ffb16d");
+          this.effect("text", this.player.x, this.player.y - 36, 1, 0, "#ffcc90", 0, "炽火暖身");
+          K.audio.play("brazier");
+          return;
+        }
         if (prop.type === "sakura_lantern") {
           const radius = 260;
           for (const shot of this.shots) {
@@ -1089,22 +1197,41 @@
       }
     }
 
+    enemyStrike(x, y, delay, type) {
+      x = K.clamp(x, -A.halfW + strikeRadius, A.halfW - strikeRadius);
+      y = K.clamp(y, -A.halfH + strikeRadius, A.halfH - strikeRadius);
+      this.zones.push({ x, y, radius: strikeRadius, timer: delay, total: delay, hostile: true, type });
+    }
+
+    leaveFrost(x, y) {
+      const radius = 46;
+      x = K.clamp(x, -A.halfW + 4, A.halfW - 4);
+      y = K.clamp(y, -A.halfH + 4, A.halfH - 4);
+      this.frostZones.push({ x, y, radius, life: 2.4 });
+    }
+
     updateZones(dt) {
+      for (const zone of this.frostZones) zone.life -= dt;
+      this.frostZones = this.frostZones.filter(zone => zone.life > 0);
       for (const zone of this.zones) {
         const split = zone.type === "split";
         zone.timer -= zone.hostile && !split ? dt * this.enemyTimeScale : dt;
         if (zone.timer > 0) continue;
         if (split) {
-          const offset = this.rng() * TAU;
+          const offset = (zone.rng ?? this.rng)() * TAU;
           for (let i = 0; i < 6; i++) this.hostile(zone, offset + i * TAU / 6, 315, "orb");
           this.effect("ring", zone.x, zone.y, .34, zone.radius, K.eliteAffixes.split.color);
           continue;
         }
-        this.effect("bolt", zone.x, zone.y, .34, zone.radius, zone.hostile ? "#ff625a" : "#e4caff");
+        const frost = zone.type === "frost_strike";
+        this.effect("bolt", zone.x, zone.y, .34, zone.radius,
+          frost ? frostColor : zone.type === "drum_strike" ? "#d7a1ff" : zone.hostile ? "#ff625a" : "#e4caff");
+        if (frost) this.leaveFrost(zone.x, zone.y);
         this.shake = Math.max(this.shake, 6);
-        K.audio.play("thunder");
+        K.audio.play(frost ? "frost_cast" : "thunder");
         if (zone.hostile) {
-          if (K.dist(zone, this.player) <= zone.radius + this.player.r) this.hurt();
+          const reach = frost || zone.type === "drum_strike" ? zone.radius : zone.radius + this.player.r;
+          if (K.dist(zone, this.player) <= reach) this.hurt();
           if (this.phase !== "battle") break;
         } else {
           for (const e of this.enemies) {
@@ -1183,12 +1310,15 @@
         const step = s.hostile ? dt * this.enemyTimeScale : dt;
         s.life -= step;
         if (s.life <= 0) {
+          if (s.type === "frost_orb") this.leaveFrost(s.x, s.y);
           this.impactEmber(s, s.x, s.y);
           s.live = false;
           continue;
         }
-        if (s.spin) {
-          const aim = Math.atan2(s.vy, s.vx) + s.spin * step;
+        if (s.spin || s.type === "frost_snowball") {
+          const current = Math.atan2(s.vy, s.vx);
+          const turn = s.spin || K.clamp(angleDelta(current, angle(s, p)) / .4, -1.55, 1.55);
+          const aim = current + turn * step;
           s.vx = Math.cos(aim) * s.speed;
           s.vy = Math.sin(aim) * s.speed;
         } else if (s.type === "parry" || s.type === "petal") {
@@ -1226,8 +1356,10 @@
               }
             }
           }
-          if (this.hitFriendly(s, p, x, y) !== Infinity && A.trace(p.x, p.y, x, y) === 1) {
-            this.hurt();
+          const hit = this.hitFriendly(s, p, x, y);
+          if (hit !== Infinity && A.trace(p.x, p.y, x, y) === 1) {
+            if (s.type === "frost_orb") this.leaveFrost(s.x + (x - s.x) * hit, s.y + (y - s.y) * hit);
+            this.hurt(s.type === "bullet");
             s.live = false;
           }
         } else {
@@ -1260,7 +1392,8 @@
         }
         s.x = x;
         s.y = y;
-        if (wall < 1 || Math.abs(x) > A.halfW || Math.abs(y) > A.halfH) {
+        if (s.live && (wall < 1 || Math.abs(x) > A.halfW || Math.abs(y) > A.halfH)) {
+          if (s.type === "frost_orb") this.leaveFrost(x, y);
           this.impactEmber(s, x, y);
           s.live = false;
         }
@@ -1271,22 +1404,25 @@
     spawn(dt) {
       for (const spawn of this.spawns) {
         spawn.delay -= dt;
-        if (spawn.delay <= -.7) this.spawnEnemy(spawn);
+        if (spawn.delay > -.7) continue;
+        if (this.spawnBlockedByProp(spawn)) Object.assign(spawn, this.relocateSpawn(spawn));
+        this.spawnEnemy(spawn);
       }
       this.spawns = this.spawns.filter(s => s.delay > -.7);
     }
 
     spawnEnemy(spawn) {
+      const rng = spawn.rng ?? this.rng;
       const base = K.enemies[spawn.type];
       const hp = base.hp * this.enemyHp * (spawn.elite ? 1.85 : 1);
-      const affix = spawn.elite ? (spawn.affix ?? eliteAffixes[Math.floor(this.rng() * eliteAffixes.length)]) : "";
+      const affix = spawn.elite ? (spawn.affix ?? eliteAffixes[Math.floor(rng() * eliteAffixes.length)]) : "";
       const attackRate = affix === "swift" ? 1.25 : 1;
       const e = {
         ...spawn, hp, maxHp: hp, affix, attackRate, speed: base.speed * this.enemySpeed * attackRate, color: base.color,
         face: angle(spawn, this.player), turn: 0, vx: 0, vy: 0,
-        cooldown: (spawn.type === "shadow_ninja" ? 1.5 + this.rng() * 1.7 : .35 + this.rng() * .85) / (this.tempo * attackRate),
+        cooldown: (spawn.type === "shadow_ninja" ? 1.5 + rng() * 1.7 : .35 + rng() * .85) / (this.tempo * attackRate),
         hitFlash: 0, stun: 0, frozen: 0, flameHit: 0, magmaHit: 0, infernoUntil: 0, marks: 0, attack: 0, wind: 0, windTotal: 0,
-        stage: "idle", combo: 0, aim: 0, rushHit: false, stride: 0, waypoint: null, enraged: false
+        stage: "idle", combo: 0, aim: 0, rushHit: false, stride: 0, waypoint: null, enraged: false, ward: 0
       };
       this.enemies.push(e);
       if (e.type === this.stage.boss) {
@@ -1334,15 +1470,22 @@
       e.cooldown = .4;
       this.shake = Math.max(this.shake, 22);
       this.flash = .38;
-      this.effect("ring", e.x, e.y, .65, 110, "#ff4b4b");
-      this.effect("text", e.x, e.y - 56, 1.15, 0, "#ff7a64", 0, "赤鬼狂化！");
-      for (const type of ["shield_oni", "shield_oni", "shadow_ninja"]) {
-        const point = this.spawnPoint(type);
-        this.spawnEnemy({ ...point, type, elite: false });
-        this.effect("ring", point.x, point.y, .45, 43, "#ff6554");
+      const saint = e.type === "sword_saint";
+      const color = saint ? frostColor : "#ff6554";
+      if (saint) {
+        this.iaiHero = "ronin_hero";
+        this.iaiFlash = iaiFlashTime;
       }
-      K.audio.play("thunder");
-      this.onChange("enrage");
+      this.effect("ring", e.x, e.y, .65, 110, color);
+      this.effect("text", e.x, e.y - 56, 1.15, 0, color, 0, saint ? "剑圣极意" : "赤鬼狂化！");
+      for (const type of saint ? ["snow_fox", "snow_fox"] : ["shield_oni", "shield_oni", "shadow_ninja"]) {
+        const candidate = this.spawnPoint(type);
+        const point = this.spawnClear(candidate) ? candidate : this.relocateSpawn(candidate);
+        this.spawnEnemy({ ...point, type, elite: false });
+        this.effect("ring", point.x, point.y, .45, 43, color);
+      }
+      K.audio.play(saint ? "frost_cast" : "thunder");
+      this.onChange("enrage", e.type);
     }
 
     bossFan(e, side) {
@@ -1554,6 +1697,137 @@
       } else if (d > 155 || A.trace(e.x, e.y, p.x, p.y) < 1) this.walk(e, p, dt);
     }
 
+    saintStep(e, dt, distance, player) {
+      const tempo = e.enraged ? 1.25 : 1;
+      if (e.stage === "idle") {
+        if (distance > 335 || A.trace(e.x, e.y, player.x, player.y) < 1) {
+          this.walk(e, player, dt);
+          return;
+        }
+        if (e.cooldown) return;
+        e.aim = e.face = angle(e, player);
+        const move = e.attack++ % 3;
+        if (move === 0) {
+          e.combo = e.enraged ? 4 : 3;
+          e.stage = "saint_wind";
+          e.wind = e.windTotal = .48 / tempo;
+        } else {
+          e.stage = move === 1 ? "saint_rain" : "saint_wave";
+          e.wind = e.windTotal = (move === 1 ? .55 : .8) / tempo;
+        }
+        K.audio.play("frost_cast");
+        return;
+      }
+      if (e.stage === "saint_rush") {
+        this.effect("violet_trail", e.x, e.y, .12, 31, frostColor, e.aim);
+        this.rushStep(e, dt, saintReach, player);
+        if (this.phase !== "battle" || e.wind > 0) return;
+        for (const offset of [-1.38, -.70, .70, 1.38]) {
+          this.projectile(e, e.aim + offset, 420, 1, 8, 1.55, "frost_blade", frostColor, true);
+        }
+        if (--e.combo) {
+          e.stage = "saint_wind";
+          e.aim = e.face = angle(e, player);
+          e.wind = e.windTotal = .32 / tempo;
+          return;
+        }
+      } else {
+        e.wind -= dt;
+        if (e.wind > 0) return;
+        if (e.stage === "saint_wind") {
+          e.stage = "saint_rush";
+          e.wind = e.windTotal = .25 / tempo;
+          e.rushHit = false;
+          K.audio.play("dash");
+          return;
+        }
+        if (e.stage === "saint_rain") {
+          const count = e.enraged ? 6 : 4;
+          for (let i = 0; i < count; i++) {
+            const aim = e.aim + i * TAU / count;
+            const reach = i ? 91 + i % 2 * 16 : 0;
+            const x = player.x + Math.cos(aim) * reach;
+            const y = player.y + Math.sin(aim) * reach;
+            this.enemyStrike(x, y, (.68 + i * .075) / tempo, "frost_strike");
+          }
+          for (let i = 0; i < 8; i++) {
+            this.projectile(e, e.aim + i * TAU / 8, 280, 1, 7, 2.1, "ice_crystal", frostColor, true, false, i % 2 ? 1.1 : -1.1);
+          }
+        } else {
+          for (let i = -2; i <= 2; i++) {
+            const x = e.x - Math.sin(e.aim) * i * 22;
+            const y = e.y + Math.cos(e.aim) * i * 22;
+            const origin = A.circleClear(x, y, 8) && A.trace(e.x, e.y, x, y) === 1 ? { x, y } : e;
+            this.projectile(origin, e.aim + i * .085, 625 - Math.abs(i) * 38,
+              1, 9, 1.55, "frost_blade", frostColor, true);
+          }
+          for (const offset of [-.49, .49]) {
+            this.projectile(e, e.aim + offset, 225, 1, 9, 2.65, "frost_snowball", frostColor, true);
+          }
+        }
+        K.audio.play("frost_cast");
+      }
+      e.stage = "idle";
+      e.cooldown = .94 / (this.tempo * tempo);
+    }
+
+    specialEnemyStep(e, dt, distance, clear, player) {
+      const paper = e.type === "paper_doll";
+      const drum = e.type === "thunder_drum";
+      const musket = e.type === "musketeer";
+      const aim = angle(e, player);
+      const ally = () => this.target(e, (other, d) => other !== e && d <= 255 && !other.ward &&
+        A.trace(e.x, e.y, other.x, other.y) === 1);
+      if (e.stage === "special_wind") {
+        if (musket && e.wind > .22) e.aim = e.face = aim;
+        e.wind -= dt;
+        if (e.wind > 0) return;
+        if (paper) {
+          const protectedEnemy = ally();
+          if (protectedEnemy) {
+            protectedEnemy.ward = 3.4;
+            this.effect("ring", protectedEnemy.x, protectedEnemy.y, .35, protectedEnemy.r + 18, "#ffc7e3");
+          }
+        } else if (drum) {
+          const forward = player.moving ? player.face : aim;
+          const dx = Math.cos(forward) * 112;
+          const dy = Math.sin(forward) * 112;
+          const x = player.x + (Math.abs(player.x + dx) > A.halfW - strikeRadius ? -dx : dx);
+          const y = player.y + (Math.abs(player.y + dy) > A.halfH - strikeRadius ? -dy : dy);
+          this.enemyStrike(player.x, player.y, .62, "drum_strike");
+          this.enemyStrike(x, y, .62, "drum_strike");
+        } else if (musket) {
+          this.projectile(e, e.aim, musketRange, 1, 4, 1, "bullet", "#ff584e", true);
+          K.audio.play("musket");
+        } else {
+          for (let i = -1; i <= 1; i++) {
+            this.projectile(e, aim + i * .33, 300, 1, 7, 1.18, "frost_orb", frostColor, true, false, i * -.7);
+          }
+          K.audio.play("frost_cast");
+        }
+        e.stage = "idle";
+        if (!paper) e.cooldown = (drum ? 2.65 : musket ? 2.45 : 2.15) / this.tempo;
+        return;
+      }
+      const reach = drum ? 420 : musket ? 680 : 465;
+      if (!e.cooldown && (paper ? ally() : clear && distance <= reach)) {
+        e.aim = e.face = aim;
+        e.stage = "special_wind";
+        e.wind = e.windTotal = paper ? .5 : drum ? .72 : musket ? .92 : .6;
+        if (paper) e.cooldown = 4.2;
+        return;
+      }
+      const comfort = paper ? 245 : drum ? 205 : musket ? 395 : 250;
+      if (distance > comfort + 60 || (!paper && !clear)) this.walk(e, player, dt);
+      else if (distance < comfort - 65 || paper) {
+        const direction = aim + (distance < comfort - 65 ? Math.PI * .78 : Math.PI * .5);
+        const step = e.speed * dt * .85;
+        e.face = aim;
+        e.stride += dt * 9;
+        A.move(e, Math.cos(direction) * step, Math.sin(direction) * step);
+      }
+    }
+
     ninjaStep(e, dt, d, clear, p) {
       if (e.stage === "ninja_wind") {
         e.wind -= dt;
@@ -1581,12 +1855,15 @@
       for (const e of this.enemies) {
         if (e.hp <= 0 || this.phase !== "battle") continue;
         e.hitFlash = Math.max(0, e.hitFlash - worldStep);
+        e.ward = Math.max(0, e.ward - worldStep);
         e.stun = Math.max(0, e.stun - worldStep);
         e.frozen = Math.max(0, e.frozen - worldStep);
         e.flameHit = Math.max(0, e.flameHit - worldStep);
-        A.move(e, e.vx * dt, e.vy * dt);
-        e.vx *= Math.exp(-10 * dt);
-        e.vy *= Math.exp(-10 * dt);
+        if (e.vx || e.vy) {
+          const decay = A.sweep(e, e.vx * dt, e.vy * dt) ? Math.exp(-10 * dt) : 0;
+          e.vx *= decay;
+          e.vy *= decay;
+        }
         if (!e.flameHit && this.flames.some(f => K.dist(f, e) < e.r + 21)) {
           e.flameHit = .24;
           this.damage(e, C.flame_trail.damage[this.level("flame_trail") - 1] * this.damageScale, e);
@@ -1618,9 +1895,15 @@
           this.bossStep(e, dt, d, p);
           continue;
         }
+        if (e.type === "sword_saint") {
+          this.saintStep(e, dt, d, p);
+          continue;
+        }
         const clear = A.trace(e.x, e.y, p.x, p.y) === 1;
         const tempo = this.tempo * e.attackRate;
-        if (e.type === "shadow_ninja") {
+        if (e.type === "paper_doll" || e.type === "thunder_drum" || e.type === "musketeer" || e.type === "snow_fox") {
+          this.specialEnemyStep(e, dt, d, clear, p);
+        } else if (e.type === "shadow_ninja") {
           this.ninjaStep(e, dt, d, clear, p);
         } else if (e.type === "ronin" || e.type === "shield_oni") {
           const heavy = e.type === "shield_oni";
@@ -1688,9 +1971,14 @@
     finish(result) {
       if (this.phase !== "battle") return;
       this.phase = result;
-      this.chronoTimer = this.bulletTime = 0;
+      this.chronoTimer = this.bulletTime = this.warmTimer = 0;
       this.ultimateQueue.length = this.magma.length = this.emberBursts.length = 0;
-      this.zones = this.zones.filter(zone => zone.type !== "split");
+      this.frostZones.length = this.zones.length = this.shots.length = this.spawns.length = 0;
+      this.bloodAltar = false;
+      for (const e of this.enemies) {
+        e.stage = "idle";
+        e.ward = 0;
+      }
       this.intentBurst = this.iaiStop = 0;
       this.player.dash = this.player.dashRecover = this.player.dashTrail = 0;
       this.player.ultimateDash = false;
@@ -1706,10 +1994,10 @@
       }
       K.audio.music(false, false, this.stageIndex);
       if (result === "win" || result === "blessing") {
-        if (!this.waveDamaged && (this.wave === 3 || this.wave === 6 || this.wave === 9)) {
+        if (!this.waveDamaged && !this.endless && this.wave % 3 === 0) {
           this.onChange("seal", "unscathed_boss");
         }
-        if (this.endless && this.wave === 12) this.onChange("seal", "endless_12");
+        if (this.endless && this.wave === 15) this.onChange("seal", "endless_12");
       }
       this.onChange(result);
     }
@@ -1739,6 +2027,7 @@
       this.bulletTime = Math.max(0, this.bulletTime - dt);
       this.chronoTimer = Math.max(0, this.chronoTimer - dt);
       this.swiftTimer = Math.max(0, this.swiftTimer - dt);
+      this.warmTimer = Math.max(0, this.warmTimer - dt);
       this.shadowTimer = Math.max(0, this.shadowTimer - dt);
       this.updateIaiVisuals(dt);
       this.intentBurst = Math.max(0, this.intentBurst - dt);
@@ -2230,6 +2519,128 @@
     ctx.restore();
   }
 
+  function swordSaint(ctx, e, time, flip, stretch) {
+    const radius = e.enraged ? 74 : 51;
+    const aura = ctx.createRadialGradient(0, -12, 8, 0, -12, radius);
+    aura.addColorStop(0, e.enraged ? "#8bdbff88" : "#b6e5ff50");
+    aura.addColorStop(1, "#a3d9ff00");
+    oval(ctx, 0, -12, radius, radius, aura);
+    ctx.save();
+    ctx.translate(0, -19);
+    ctx.strokeStyle = "#bcefff7a";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 38, 0, TAU);
+    ctx.stroke();
+    ctx.rotate(time * (e.enraged ? 1.22 : .52));
+    for (let i = 0; i < 6; i++) {
+      ctx.rotate(TAU / 6);
+      bladeTrace(ctx, 22, 53, 4.5, "#f5feff", "#69abd9");
+      ctx.fillStyle = "#d5f3ff";
+      ctx.fillRect(24, -5, 2, 10);
+    }
+    ctx.restore();
+    if (e.enraged) {
+      for (let i = 0; i < 18; i++) {
+        const aim = time * (2.1 + i % 3 * .23) + i * TAU / 18;
+        const reach = 32 + i % 6 * 6;
+        oval(ctx, Math.cos(aim) * reach, Math.sin(aim) * reach * .8 - 8,
+          3 + i % 3, 1, i % 3 ? "#c5eeff9c" : "#f1fcff", aim + 1.57);
+      }
+    }
+    ctx.scale(flip * stretch, 1 / stretch);
+    const stride = Math.sin(e.stride) * 2;
+    oval(ctx, -12, 17 + stride, 8, 7, "#203447");
+    oval(ctx, 11, 17 - stride, 8, 7, "#203447");
+    shape(ctx, "#e7f3ff", -13, -31, 8, -37, 20, -23, 13, 3, 0, -9, -24, 5, -18, -14);
+    shape(ctx, "#304f65", -17, -17, 12, -19, 22, 6, 11, 22, -15, 21, -23, 6);
+    shape(ctx, "#7ca7b8", -25, -12, -12, -17, -8, -6, -23, 2, -31, -2);
+    shape(ctx, "#8eb2c4", 12, -17, 27, -12, 32, -3, 23, 1, 13, -5);
+    for (const y of [-7, 0, 7, 14]) {
+      shape(ctx, e.hitFlash > .1 ? "#fff" : "#b6d6df", -19, y, 15, y - 2, 18, y + 2, -17, y + 4);
+    }
+    shape(ctx, "#283d53", -10, -26, 11, -25, 14, -14, 5, -9, -7, -11, -12, -17);
+    shape(ctx, "#eff8ff", -16, -23, -14, -34, -3, -38, 16, -33, 22, -23, 7, -28, 0, -21, -3, -29, -12, -20);
+    oval(ctx, -5, -21, 2.8, 1.4, "#82e5ff");
+    oval(ctx, 6, -21, 3.4, 1.4, "#a6f4ff");
+    ctx.translate(15, 5);
+    ctx.rotate(e.stage === "saint_wave" ? -.95 : -.33);
+    shape(ctx, "#1d3148", -20, -3, 6, -3, 6, 4, -20, 4);
+    shape(ctx, "#e8f7ff", 2, -9, 7, -8, 7, 8, 2, 8);
+    shape(ctx, "#6298bd", 7, -4, 51, -5, 79, -13, 69, 1, 49, 6, 7, 4);
+    shape(ctx, "#f4fcff", 7, -4, 51, -5, 79, -13, 67, -2, 50, 1, 7, 1);
+    oval(ctx, -2, 0, 5, 4, "#d5e8ef");
+  }
+
+  function courtDemon(ctx, e, time, flip, stretch) {
+    ctx.scale(flip * stretch, 1 / stretch);
+    const step = Math.sin(e.stride) * 2;
+    const cloth = e.hitFlash > .1 ? "#fff4e9" : e.color;
+    if (e.type === "paper_doll") {
+      ctx.translate(0, -7 + Math.sin(time * 4 + e.x * .03) * 3);
+      shape(ctx, "#fef3ec", -5, -12, 5, -12, 7, -4, 20, 0, 16, 9, 6, 4, 11, 21,
+        1, 18, -2, 8, -5, 19, -12, 20, -8, 4, -17, 9, -21, 1, -7, -4);
+      shape(ctx, cloth, -5, -7, 6, -7, 7, 6, 0, 13, -6, 6);
+      shape(ctx, "#b83d57", -4, -9, 1, -7, -2, -5);
+      shape(ctx, "#b83d57", 3, -9, 6, -10, 5, -6);
+      for (const side of [-1, 1]) {
+        ctx.save();
+        ctx.translate(side * 23, Math.sin(time * 5 + side) * 5 - 4);
+        ctx.rotate(side * .24);
+        ctx.fillStyle = "#b93245";
+        ctx.fillRect(-3, -7, 6, 14);
+        ctx.fillStyle = "#ffe1c1";
+        ctx.fillRect(-1, -4, 2, 7);
+        ctx.restore();
+      }
+    } else if (e.type === "thunder_drum") {
+      oval(ctx, 0, -14, 23, 22, "#352651");
+      ctx.strokeStyle = "#b488f3";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, -14, 19, 0, TAU);
+      ctx.stroke();
+      for (let i = 0; i < 7; i++) {
+        const aim = i * TAU / 7;
+        oval(ctx, Math.cos(aim) * 18, -14 + Math.sin(aim) * 18, 2.6, 2.6, "#f2c6ff");
+      }
+      oval(ctx, -8, 9 + step, 7, 6, "#383152");
+      oval(ctx, 8, 9 - step, 7, 6, "#383152");
+      oval(ctx, -14, -4, 8, 7, cloth);
+      oval(ctx, 14, -4, 8, 7, cloth);
+      shape(ctx, cloth, -12, -11, 10, -11, 15, 2, 7, 10, -8, 10, -15, 3);
+      shape(ctx, "#f2d6ff", -12, -15, -14, -25, -6, -20, 6, -20, 14, -25, 12, -15, 6, -12, -6, -12);
+      oval(ctx, 0, -13, 10, 7, "#46336a");
+      oval(ctx, -4, -14, 2, 1.2, "#f0c9ff");
+      oval(ctx, 4, -14, 2, 1.2, "#f0c9ff");
+      shape(ctx, "#f4c689", 11, -3, 22, -22, 24, -21, 15, -2);
+    } else if (e.type === "musketeer") {
+      oval(ctx, -6, 10 + step, 5, 6, "#291c26");
+      oval(ctx, 6, 10 - step, 5, 6, "#291c26");
+      shape(ctx, "#301f2a", -9, -12, 9, -11, 15, 11, -14, 12);
+      shape(ctx, cloth, -11, -8, -3, -5, 0, 8, -14, 10, 7, 9, 2, -6, 12, -9, 14, 10);
+      oval(ctx, 0, -13, 8, 7, "#dca685");
+      shape(ctx, "#271f28", -20, -14, -6, -24, 3, -26, 19, -16, 16, -12, -18, -11);
+      shape(ctx, "#d27a59", -18, -14, 18, -16, 15, -13, -17, -12);
+      ctx.rotate(flip * Math.sin(e.face) * .48);
+      shape(ctx, "#865245", -12, 8, -11, 2, 9, 1, 30, -2, 30, 2, 1, 5);
+      shape(ctx, "#23202a", -3, -1, 32, -4, 34, -2, 33, 1, -3, 2);
+      oval(ctx, 6, 2, 4, 2.7, "#edb492");
+      if (e.stage === "special_wind") oval(ctx, 32, -2, 3, 2, "#ffba69");
+    } else {
+      const sway = Math.sin(time * 5 + e.x * .03) * 4;
+      shape(ctx, "#81cbed", -7, 8, -22, 3, -30, -13 + sway, -31, 2, -18, 14, -3, 14);
+      shape(ctx, "#c3f4ff", -8, 9, -20, 11, -37, 5 - sway, -25, 20, -15, 23, -3, 15);
+      shape(ctx, "#ecf9ff", -8, -10, 8, -10, 17, 12, 7, 17, -13, 15);
+      shape(ctx, cloth, -12, -7, 12, -8, 19, 9, 12, 12, 6, 1, 1, 9, -6, 0, -13, 12, -21, 9);
+      shape(ctx, "#456885", -9, 3, 8, 4, 11, 8, -11, 7);
+      shape(ctx, "#a2eaff", -11, -15, -14, -29, -4, -22, 5, -22, 14, -29, 12, -14, 1, -5);
+      shape(ctx, "#f3fcff", -10, -17, -6, -19, 6, -19, 11, -17, 7, -10, 0, -6, -7, -10);
+      oval(ctx, -4, -15, 1.8, 1.1, "#447eaa");
+      oval(ctx, 4, -15, 1.8, 1.1, "#447eaa");
+    }
+  }
+
   function demon(ctx, e, time) {
     ctx.save();
     ctx.translate(e.x, e.y);
@@ -2255,6 +2666,28 @@
       ctx.strokeText(label, 0, -e.r - 24);
       ctx.fillStyle = color;
       ctx.fillText(label, 0, -e.r - 24);
+    }
+    if (e.ward) {
+      const r = e.r + 12;
+      ctx.strokeStyle = "#ffd1e5b8";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(0, 3, r, r * .75, 0, 0, TAU);
+      ctx.stroke();
+      for (let i = 0; i < 4; i++) {
+        const a = time * 2 + i * TAU / 4;
+        const x = Math.cos(a) * r;
+        const y = 3 + Math.sin(a) * r * .75;
+        shape(ctx, "#ffe6f2", x - 3, y - 5, x + 2, y - 6, x + 3, y + 5, x - 2, y + 6);
+      }
+    }
+    if (e.type === "sword_saint" || e.type === "paper_doll" || e.type === "thunder_drum" ||
+        e.type === "musketeer" || e.type === "snow_fox") {
+      if (e.type === "sword_saint") swordSaint(ctx, e, time, flip, stretch);
+      else courtDemon(ctx, e, time, flip, stretch);
+      ctx.restore();
+      for (let i = 0; i < e.marks; i++) oval(ctx, e.x + (i - 1) * 5, e.y - e.r - 21, 1.8, 1.8, "#ffc589");
+      return;
     }
     if (e.type === "hime") {
       const aura = ctx.createRadialGradient(0, -9, 8, 0, -9, 47);
@@ -2444,10 +2877,51 @@
       ctx.restore();
     }
     for (const zone of g.zones) warningRing(ctx, zone.x, zone.y, zone.radius, 1 - zone.timer / zone.total,
-      zone.type === "split" ? K.eliteAffixes.split.color : zone.hostile ? "#fb4e55" : "#ba72ef");
+      zone.type === "split" ? K.eliteAffixes.split.color :
+        zone.type === "frost_strike" ? frostColor : zone.type === "drum_strike" ? "#cb86ff" : zone.hostile ? "#fb4e55" : "#ba72ef");
     for (const e of g.enemies) {
       if (e.hp <= 0) continue;
-      if (e.stage === "sakura_fan") warningRing(ctx, e.x, e.y, 52, 1 - e.wind / e.windTotal, "#ff9fbd");
+      if (e.stage === "special_wind") {
+        const progress = 1 - e.wind / e.windTotal;
+        if (e.type === "musketeer") {
+          const dx = Math.cos(e.aim) * musketRange;
+          const dy = Math.sin(e.aim) * musketRange;
+          const hit = A.trace(e.x, e.y, e.x + dx, e.y + dy, 2.8);
+          ctx.save();
+          ctx.translate(e.x, e.y);
+          ctx.rotate(e.aim);
+          const pulse = e.wind <= .22 && Math.sin(g.time * 98) > 0;
+          ctx.strokeStyle = pulse ? "#fff0cb" : "#ff4a46";
+          ctx.lineWidth = pulse ? 2.8 : 1.2 + progress;
+          ctx.beginPath();
+          for (const y of [-4, 4]) {
+            ctx.moveTo(0, y);
+            ctx.lineTo(musketRange * hit, y);
+          }
+          ctx.stroke();
+          ctx.restore();
+        } else {
+          const color = e.type === "paper_doll" ? "#ffd0e7" : e.type === "thunder_drum" ? "#bf83fb" : frostColor;
+          warningRing(ctx, e.x, e.y, e.type === "thunder_drum" ? 49 : 29, progress, color);
+        }
+      } else if (e.stage === "saint_wind" || e.stage === "saint_wave") {
+        const rush = e.stage === "saint_wind";
+        const reach = rush ? saintReach : 580;
+        const dx = Math.cos(e.aim) * reach;
+        const dy = Math.sin(e.aim) * reach;
+        const hit = rush ? A.rushLimit(e, dx, dy) : A.trace(e.x, e.y, e.x + dx, e.y + dy);
+        ctx.save();
+        ctx.translate(e.x, e.y);
+        ctx.rotate(e.aim);
+        const width = rush ? 25 : 56;
+        ctx.fillStyle = rush ? "#b7e6ff56" : "#80c6fa44";
+        ctx.fillRect(0, -width, hit * reach, width * 2);
+        ctx.fillStyle = e.wind < .16 ? "#f6feff" : "#a6d8ef";
+        ctx.fillRect(0, -1.3, hit * reach, e.wind < .16 ? 3.5 : 2);
+        ctx.restore();
+      } else if (e.stage === "saint_rain") {
+        warningRing(ctx, e.x, e.y, 68, 1 - e.wind / e.windTotal, frostColor);
+      } else if (e.stage === "sakura_fan") warningRing(ctx, e.x, e.y, 52, 1 - e.wind / e.windTotal, "#ff9fbd");
       else if (e.stage === "sakura_blink") {
         const { x, y } = e.destination;
         const progress = 1 - e.wind / e.windTotal;
@@ -2541,7 +3015,7 @@
         oval(ctx, 0, 0, 2.7, 2.7, "#e9dcff");
       } else if (s.type === "parry") {
         shape(ctx, "#b8473b", -58, 0, -7, -6, 13, 0, -7, 6);
-        shape(ctx, "#ffc16c", -40, 0, -4, -3.1, 12, 0, -4, 3.1);
+        shape(ctx, s.color, -40, 0, -4, -3.1, 12, 0, -4, 3.1);
         oval(ctx, 3, 0, 6.7, 3.8, "#fff6c9");
       } else if (s.type === "petal" || s.type === "sakura_blade") {
         shape(ctx, "#a64967", -24, 0, -2, -3.4, 10, 0, -2, 3.4);
@@ -2551,6 +3025,21 @@
         shape(ctx, "#c64e7f77", -19, 0, -2, -4, 7, 0, -2, 4);
         oval(ctx, 0, 0, 8, 4.7, s.color);
         oval(ctx, 2, 0, 4, 1.7, "#ffe5ee");
+      } else if (s.type === "bullet") {
+        shape(ctx, "#b72d4688", -65, 0, 1, -6, 11, 0, 1, 6);
+        shape(ctx, s.color, -40, 0, 2, -3, 12, 0, 2, 3);
+        oval(ctx, 5, 0, 5, 2, "#fff3c5");
+      } else if (s.type === "frost_blade") {
+        crescent(ctx, 16, "#579acb", .38);
+        crescent(ctx, 14, s.color, .22);
+      } else if (s.type === "ice_crystal") {
+        ctx.rotate(s.life * 5);
+        shape(ctx, "#72b2df", -11, 0, 0, -7, 11, 0, 0, 7);
+        shape(ctx, "#ecfbff", -7, 0, 0, -4, 8, 0, 0, 2);
+      } else if (s.type === "frost_orb" || s.type === "frost_snowball") {
+        shape(ctx, "#6ebaea99", -23, 0, -4, -6, 9, 0, -4, 6);
+        oval(ctx, 0, 0, s.r + 1, s.r, "#79c9ed");
+        oval(ctx, 2, 0, s.r * .63, s.r * .7, "#eafaff");
       } else if (s.type === "moon") {
         crescent(ctx, 13, s.color);
       } else if (s.type === "orb") {
@@ -3221,6 +3710,23 @@
     ctx.scale(zoom, zoom);
     A.floor(ctx, camera, time);
     if (game) {
+      for (const zone of game.frostZones) {
+        ctx.save();
+        ctx.translate(zone.x, zone.y);
+        ctx.globalAlpha = Math.min(1, zone.life * 2);
+        oval(ctx, 0, 0, zone.radius, zone.radius, "#5196c365");
+        ctx.strokeStyle = "#a4dbffc2";
+        ctx.lineWidth = 1.7;
+        ctx.beginPath();
+        ctx.arc(0, 0, zone.radius, 0, TAU);
+        for (let i = 0; i < 6; i++) {
+          const a = i * TAU / 6;
+          ctx.moveTo(0, 0);
+          ctx.lineTo(Math.cos(a) * 36, Math.sin(a) * 36);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
       warnings(ctx, game);
       for (const flame of game.flames) {
         ctx.globalAlpha = Math.min(1, flame.life);
@@ -3250,8 +3756,19 @@
       actors.push(game.player);
       actors.sort((a, b) => a.y - b.y);
       for (const actor of actors) {
-        if (actor === game.player) samurai(ctx, actor, game, time);
-        else demon(ctx, actor, time);
+        if (actor === game.player) {
+          if (game.warmTimer) {
+            const glow = ctx.createRadialGradient(actor.x, actor.y, 5, actor.x, actor.y, 38);
+            glow.addColorStop(0, "#ffc17677");
+            glow.addColorStop(1, "#ff863000");
+            oval(ctx, actor.x, actor.y, 38, 38, glow);
+            for (let i = 0; i < 6; i++) {
+              const a = time * 4 + i * TAU / 6;
+              oval(ctx, actor.x + Math.cos(a) * 24, actor.y + Math.sin(a) * 16, 2, 2, "#ffc380");
+            }
+          }
+          samurai(ctx, actor, game, time);
+        } else demon(ctx, actor, time);
       }
       drawShots(ctx, game.shots);
       const target = game.lockedTarget;

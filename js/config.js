@@ -10,8 +10,8 @@ window.Katana = window.Katana || {};
     dashStep: 8, dashDamage: 26, parryDamage: 48, hitStop: .045
   };
   K.difficulties = {
-    ronin: { name: "浪人", health: 4, shields: 2, enemyHp: 1.24, enemySpeed: 1.08, tempo: 1.16 },
-    shura: { name: "修罗", health: 3, shields: 1, enemyHp: 1.58, enemySpeed: 1.20, tempo: 1.34 }
+    ronin: { name: "浪人", health: 4, shields: 2, enemyHp: 1.38, enemySpeed: 1.12, tempo: 1.24, shieldDelay: 7.8 },
+    shura: { name: "修罗", health: 3, shields: 1, enemyHp: 1.78, enemySpeed: 1.24, tempo: 1.42 }
   };
   K.heroes = {
     ronin_hero: {
@@ -69,14 +69,14 @@ window.Katana = window.Katana || {};
     };
   };
   K.seals = {
-    first_clear: { stamp: "破阵", title: "初破妖阵", desc: "任意难度通关第 9 关赤鬼大将" },
-    shura_clear: { stamp: "修罗", title: "修罗问道", desc: "修罗难度通关第 9 关赤鬼大将" },
+    first_clear: { stamp: "破阵", title: "初破妖阵", desc: "任意难度通关第 12 关白银剑圣" },
+    shura_clear: { stamp: "修罗", title: "修罗问道", desc: "修罗难度通关第 12 关白银剑圣" },
     parry_master: { stamp: "见切", title: "见切宗师", desc: "单局累计弹反达到 20 次" },
     parry_chain4: { stamp: "连鸣", title: "疾刃连鸣", desc: "触发 4 连弹反" },
     true_iai_slay: { stamp: "一闪", title: "绝影一闪", desc: "单次终极奥义斩杀 4 名及以上妖魔" },
-    unscathed_boss: { stamp: "无伤", title: "明镜止水", desc: "在第 3 / 6 / 9 关整关零受伤过关" },
-    endless_12: { stamp: "轮回", title: "无尽轮回", desc: "在无尽修罗突破第 12 关" },
-    all_weapons: { stamp: "百兵", title: "百兵皆通", desc: "用全部 5 把武器各至少通关 1 次" }
+    unscathed_boss: { stamp: "无伤", title: "明镜止水", desc: "在第 3 / 6 / 9 / 12 关整关零受伤过关" },
+    endless_12: { stamp: "轮回", title: "无尽轮回", desc: "在无尽修罗突破第 15 关" },
+    all_weapons: { stamp: "百兵", title: "百兵皆通", desc: "用全部 5 把武器各击败白银剑圣至少 1 次" }
   };
   K.weapons = {
     kunai: { name: "苦无", tag: "速射 · 灵动", info: "10 发 · 高速精准投射", clip: 10, interval: .145, swing: .12, speed: 760, damage: 17, radius: 3, range: 510, color: "#c5f5ed" },
@@ -92,9 +92,14 @@ window.Katana = window.Katana || {};
     mage: { hp: 81, speed: 96, r: 14, color: "#a578c4" },
     shield_oni: { hp: 112, speed: 92, r: 19, color: "#805764" },
     shadow_ninja: { hp: 39, speed: 191, r: 12, color: "#9373d7" },
-    hime: { hp: 880, speed: 120, r: 21, color: "#e56d97", name: "花伞鬼姬" },
-    miniboss: { hp: 1350, speed: 148, r: 23, color: "#7f5bd4", name: "雷切影将" },
-    boss: { hp: 3100, speed: 95, r: 31, color: "#e34f45", name: "赤鬼大将" }
+    paper_doll: { hp: 52, speed: 126, r: 12, color: "#f3c7d8", name: "纸偶咒灵" },
+    thunder_drum: { hp: 108, speed: 94, r: 16, color: "#7f67d6", name: "雷鼓鬼" },
+    musketeer: { hp: 66, speed: 102, r: 13, color: "#d45348", name: "铁炮足轻" },
+    snow_fox: { hp: 82, speed: 124, r: 14, color: "#9ee2ff", name: "雪女妖狐" },
+    hime: { hp: 980, speed: 120, r: 21, color: "#e56d97", name: "花伞鬼姬" },
+    miniboss: { hp: 1550, speed: 148, r: 23, color: "#7f5bd4", name: "雷切影将" },
+    boss: { hp: 2750, speed: 95, r: 31, color: "#e34f45", name: "赤鬼大将" },
+    sword_saint: { hp: 3800, speed: 112, r: 27, color: "#d9f1ff", name: "白银剑圣" }
   };
   K.waves = [
     [
@@ -103,43 +108,59 @@ window.Katana = window.Katana || {};
       { ronin: 6, archer: 3 }
     ],
     [
-      { ronin: 6, archer: 2, shield_oni: 1, elite: 1 },
-      { ronin: 5, archer: 2, oni_bomb: 2, shield_oni: 1 },
-      { ronin: 4, archer: 4, oni_bomb: 2, shield_oni: 2 }
+      { ronin: 6, archer: 2, paper_doll: 1, elite: 1 },
+      { ronin: 5, archer: 2, oni_bomb: 2, shield_oni: 1, paper_doll: 1 },
+      { ronin: 4, archer: 3, oni_bomb: 2, shield_oni: 2, paper_doll: 2 }
     ],
     [
-      { ronin: 5, archer: 3, oni_bomb: 2, shield_oni: 1 },
-      { ronin: 4, archer: 3, oni_bomb: 2, shield_oni: 2, elite: 1 },
-      { ronin: 2, archer: 3, hime: 1 }
+      { ronin: 5, archer: 3, oni_bomb: 2, shield_oni: 1, paper_doll: 1 },
+      { ronin: 4, archer: 3, oni_bomb: 2, shield_oni: 2, paper_doll: 2, elite: 1 },
+      { ronin: 2, archer: 3, paper_doll: 1, hime: 1 }
     ],
     [
-      { ronin: 4, archer: 3, oni_bomb: 2, mage: 1, shield_oni: 1, shadow_ninja: 1, elite: 1 },
-      { ronin: 4, archer: 2, oni_bomb: 2, mage: 2, shield_oni: 1, shadow_ninja: 2 },
-      { ronin: 3, archer: 3, oni_bomb: 2, mage: 2, shield_oni: 2, shadow_ninja: 1 }
+      { ronin: 4, archer: 3, oni_bomb: 2, thunder_drum: 1, shield_oni: 1, shadow_ninja: 1, elite: 1 },
+      { ronin: 4, archer: 2, oni_bomb: 2, mage: 1, thunder_drum: 1, shield_oni: 1, shadow_ninja: 2 },
+      { ronin: 3, archer: 3, oni_bomb: 2, thunder_drum: 2, shield_oni: 2, shadow_ninja: 2 }
     ],
     [
-      { ronin: 4, archer: 3, oni_bomb: 2, mage: 2, shield_oni: 1, shadow_ninja: 2, elite: 1 },
-      { ronin: 4, archer: 3, oni_bomb: 2, mage: 2, shield_oni: 2, shadow_ninja: 2 },
-      { ronin: 3, archer: 3, oni_bomb: 2, mage: 2, shield_oni: 2, shadow_ninja: 2, elite: 1 }
+      { ronin: 4, archer: 3, oni_bomb: 2, mage: 1, thunder_drum: 1, shield_oni: 1, shadow_ninja: 2, elite: 1 },
+      { ronin: 4, archer: 3, oni_bomb: 2, thunder_drum: 2, shield_oni: 2, shadow_ninja: 2 },
+      { ronin: 3, archer: 3, oni_bomb: 2, mage: 1, thunder_drum: 2, shield_oni: 2, shadow_ninja: 2, elite: 1 }
     ],
     [
-      { ronin: 4, archer: 3, oni_bomb: 2, mage: 2, shield_oni: 2, shadow_ninja: 2 },
-      { ronin: 3, archer: 3, oni_bomb: 3, mage: 2, shield_oni: 2, shadow_ninja: 2, elite: 1 },
-      { ronin: 2, archer: 2, shield_oni: 1, shadow_ninja: 1, miniboss: 1 }
+      { ronin: 4, archer: 3, oni_bomb: 2, thunder_drum: 2, shield_oni: 2, shadow_ninja: 2 },
+      { ronin: 3, archer: 3, oni_bomb: 3, mage: 1, thunder_drum: 2, shield_oni: 2, shadow_ninja: 2, elite: 1 },
+      { ronin: 2, archer: 2, thunder_drum: 1, shield_oni: 1, shadow_ninja: 1, miniboss: 1 }
     ],
     [
-      { ronin: 4, archer: 3, oni_bomb: 3, mage: 2, shield_oni: 2, shadow_ninja: 2 },
-      { ronin: 3, archer: 3, oni_bomb: 3, mage: 2, shield_oni: 2, shadow_ninja: 3, elite: 1 },
-      { ronin: 3, archer: 3, oni_bomb: 2, mage: 3, shield_oni: 2, shadow_ninja: 3, elite: 1 }
+      { ronin: 4, archer: 2, oni_bomb: 3, mage: 2, musketeer: 1, shield_oni: 2, shadow_ninja: 2 },
+      { ronin: 3, archer: 2, oni_bomb: 3, mage: 2, musketeer: 2, shield_oni: 2, shadow_ninja: 3, elite: 1 },
+      { ronin: 3, archer: 2, oni_bomb: 2, mage: 2, musketeer: 2, shield_oni: 2, shadow_ninja: 3, elite: 2 }
     ],
     [
-      { ronin: 4, archer: 3, oni_bomb: 2, mage: 3, shield_oni: 2, shadow_ninja: 3 },
-      { ronin: 3, archer: 4, oni_bomb: 3, mage: 3, shield_oni: 2, shadow_ninja: 3, elite: 1 },
-      { ronin: 3, archer: 3, oni_bomb: 2, mage: 3, shield_oni: 3, shadow_ninja: 3, elite: 2 }
+      { ronin: 4, archer: 2, oni_bomb: 2, mage: 3, musketeer: 2, shield_oni: 2, shadow_ninja: 3 },
+      { ronin: 3, archer: 3, oni_bomb: 3, mage: 2, musketeer: 2, shield_oni: 2, shadow_ninja: 3, elite: 2 },
+      { ronin: 3, archer: 2, oni_bomb: 2, mage: 2, musketeer: 3, shield_oni: 3, shadow_ninja: 3, elite: 2 }
     ],
     [
-      { ronin: 3, archer: 3, oni_bomb: 2, mage: 2, shield_oni: 2, shadow_ninja: 2, elite: 2 },
-      { ronin: 2, archer: 2, mage: 1, shield_oni: 1, shadow_ninja: 1, boss: 1 }
+      { ronin: 3, archer: 2, oni_bomb: 2, mage: 2, musketeer: 2, shield_oni: 2, shadow_ninja: 2, elite: 2 },
+      { ronin: 3, archer: 2, oni_bomb: 3, mage: 2, musketeer: 3, shield_oni: 2, shadow_ninja: 3, elite: 2 },
+      { ronin: 2, archer: 2, musketeer: 2, shield_oni: 1, shadow_ninja: 1, boss: 1 }
+    ],
+    [
+      { ronin: 4, archer: 2, oni_bomb: 2, paper_doll: 1, snow_fox: 2, shield_oni: 2, shadow_ninja: 3, elite: 1 },
+      { ronin: 3, oni_bomb: 3, thunder_drum: 2, musketeer: 1, snow_fox: 2, shield_oni: 3, shadow_ninja: 3, elite: 2 },
+      { ronin: 3, mage: 2, paper_doll: 2, musketeer: 2, snow_fox: 3, shield_oni: 3, shadow_ninja: 3, elite: 2 }
+    ],
+    [
+      { ronin: 4, oni_bomb: 3, paper_doll: 2, thunder_drum: 1, snow_fox: 3, shield_oni: 3, shadow_ninja: 3, elite: 2 },
+      { ronin: 3, archer: 2, oni_bomb: 2, thunder_drum: 2, musketeer: 2, snow_fox: 3, shield_oni: 3, shadow_ninja: 3, elite: 2 },
+      { ronin: 3, mage: 2, paper_doll: 2, thunder_drum: 2, musketeer: 2, snow_fox: 3, shield_oni: 3, shadow_ninja: 3, elite: 2 }
+    ],
+    [
+      { ronin: 4, oni_bomb: 3, paper_doll: 2, thunder_drum: 2, musketeer: 2, snow_fox: 3, shield_oni: 3, shadow_ninja: 3, elite: 2 },
+      { ronin: 4, mage: 2, oni_bomb: 2, paper_doll: 2, thunder_drum: 2, musketeer: 2, snow_fox: 3, shield_oni: 3, shadow_ninja: 3, elite: 2 },
+      { ronin: 2, paper_doll: 1, thunder_drum: 1, musketeer: 1, snow_fox: 2, shield_oni: 1, sword_saint: 1 }
     ]
   ];
   K.journey = {
@@ -147,8 +168,10 @@ window.Katana = window.Katana || {};
     3: { story: "暮樱深处，花伞鬼姬现身", boss: "hime", mark: "✿", short: "花伞" },
     4: { story: "浪人斩开花雾，踏入雷雨之庭" },
     6: { story: "雷雨交加，雷切影将截道", boss: "miniboss", mark: "⚡", short: "雷切" },
-    7: { story: "雷阵已破，孤身直入赤月天守" },
-    9: { story: "赤月天守，决战赤鬼大将", boss: "boss", mark: "👹", short: "赤鬼" }
+    7: { story: "雷阵已破，孤身直入赤月阵" },
+    9: { story: "赤月当空，赤鬼大将拦路", boss: "boss", mark: "👹", short: "赤鬼" },
+    10: { story: "斩落赤鬼，循雪踏入天守" },
+    12: { story: "冰月照庭，白银剑圣出鞘", boss: "sword_saint", mark: "❄️", short: "剑圣" }
   };
   K.eliteAffixes = {
     swift: { label: "迅", color: "#71e7dd" },
