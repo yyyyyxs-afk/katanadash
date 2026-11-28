@@ -13,6 +13,14 @@
   const frostDamage = [1, 1.10, 1.18, 1.26];
   const sakuraSplits = [[0], [0, .31], [0, -.31, .31], [0, -.44, .26, .49]];
   const mechanismCooldownScale = [1, .75, .55];
+  const dashTrailInterval = .026;
+  const dashRecoverTime = .11;
+  const cameraZoomTime = .28;
+  const iaiFlashTime = .30;
+  const dashIce = "#d8faff";
+  const dashGold = "#ffba68";
+  const isDashEffect = type => type.startsWith("dash_") || type.startsWith("iai_") ||
+    type === "afterimage" || type === "speed_streak" || type === "arc";
 
   class Game {
     constructor(weapon, difficulty, onChange) {
@@ -30,7 +38,7 @@
         shieldTimer: 0, ammo: K.weapons[weapon].clip, reload: 0, fire: 0,
         charges: 1, recharge: 0, dash: 0, dx: 1, dy: 0, burst: 0,
         stride: 0, moving: false, trailTimer: 0, struck: new Set(),
-        dashBuffer: 0, ultimateDash: false, dashStartX: 0, dashStartY: 0,
+        dashBuffer: 0, dashRecover: 0, dashTrail: 0, ultimateDash: false, dashStartX: 0, dashStartY: 0,
         aim: 0, attackAnim: 0, handFlip: 1,
         scarf: Array.from({ length: 5 }, (_, i) => ({ x: -8 * (i + 1), y: -5 }))
       };
@@ -61,10 +69,12 @@
       this.endless = false;
       this.bulletTime = 0;
       this.shake = 0;
+      this.cameraZoom = 0;
       this.flash = 0;
       this.iaiFlash = 0;
       this.slowMo = 0;
       this.stop = 0;
+      this.iaiStop = 0;
       this.phase = "battle";
     }
 
@@ -107,7 +117,8 @@
       this.nextSupply = "";
       if (this.level("daruma")) this.player.shield = Math.min(this.maxShields, this.player.shield + 1);
       this.parryChain = this.parryChainTimer = this.windTimer = 0;
-      this.iaiFlash = this.slowMo = 0;
+      this.iaiFlash = this.slowMo = this.cameraZoom = 0;
+      this.shake = 0;
       this.bulletTime = 0;
       this.props = A.props(this.wave);
       this.shots = [];
@@ -118,12 +129,12 @@
       this.enemies = [];
       this.spawns = [];
       this.boss = null;
-      this.player.dash = 0;
+      this.player.dash = this.player.dashRecover = this.player.dashTrail = 0;
       this.player.dashBuffer = 0;
       this.player.ultimateDash = false;
       this.player.attackAnim = 0;
       this.lockedTarget = null;
-      this.stop = 0;
+      this.stop = this.iaiStop = 0;
       this.round = 0;
       this.rounds = depth ? this.endlessRounds(depth) : K.waves[this.wave - 1];
       this.beginRound();
@@ -275,6 +286,8 @@
       p.dx = Math.cos(p.face);
       p.dy = Math.sin(p.face);
       p.dash = R.dashDuration;
+      p.dashRecover = 0;
+      p.dashTrail = dashTrailInterval;
       p.dashBuffer = 0;
       p.charges--;
       if (!p.recharge) p.recharge = this.dashCooldown;
@@ -285,6 +298,9 @@
       p.burst = this.level("sakura_burst");
       this.refill();
       p.ultimateDash = this.intent >= 100;
+      const color = p.ultimateDash ? dashGold : dashIce;
+      this.effect("dash_burst", p.x, p.y, .24, 42, color, p.face);
+      if (p.ultimateDash) this.effect("arc", p.x + p.dx * 8, p.y + p.dy * 8, .12, 44, color, p.face);
       this.freeze(p, 100, !p.ultimateDash);
       const petals = this.level("omamori");
       const petalTarget = petals ? this.petalTarget(p) : null;
@@ -304,12 +320,9 @@
         this.intentIdle = 0;
         p.dashStartX = p.x;
         p.dashStartY = p.y;
-        this.iaiFlash = .24;
         this.ultimateSlash();
-        this.effect("text", p.x, p.y - 42, .74, 0, "#ffe6a3", 0, "✦ 真·一闪 ✦");
         K.audio.play("ultimate");
       } else {
-        this.effect("arc", p.x, p.y, .32, 57, "#fff1e1", p.face);
         K.audio.play("dash");
       }
     }
@@ -326,7 +339,7 @@
       }
     }
 
-    ultimateSlash() {
+    ultimateSlash(finisher = false) {
       const p = this.player;
       const radius = 165;
       const damage = 95 * this.damageScale * (1 + .25 * this.level("blood_pact"));
@@ -341,13 +354,15 @@
           e.stage = "idle";
           e.stun = Math.max(e.stun, 1.2);
         }
-        this.effect("cut", e.x, e.y, .27, e.r + 8, "#211423", p.face - .66);
         this.damage(e, damage, p, 210, "ultimate");
         if (e.hp > 0) this.detonateMark(e, "ultimate");
       }
-      this.stop = .045;
-      this.shake = Math.max(this.shake, 5);
-      this.effect("iai_cross", p.x, p.y, .35, radius, "#fff4da", p.face);
+      this.stop = 0;
+      this.iaiStop = finisher ? .09 : .07;
+      this.shake = Math.max(this.shake, finisher ? 17 : 13);
+      this.iaiFlash = iaiFlashTime;
+      this.cameraZoom = 1;
+      this.effect("iai_cross", p.x, p.y, .42, radius, "#fff4da", p.face);
     }
 
     target(from, predicate, includeProps = false) {
@@ -503,8 +518,7 @@
         const damage = R.dashDamage * this.damageScale * (p.ultimateDash ? 1 + .25 * this.level("blood_pact") : 1);
         this.damage(e, e.type === "shield_oni" ? this.backstab(e, damage) : damage, p, 235, source);
         if (e.hp > 0) this.detonateMark(e, source);
-        if (p.ultimateDash) this.effect("cut", e.x, e.y, .27, e.r + 8, "#211423", p.face - .66);
-        else this.effect("arc", e.x, e.y, .25, 43, "#fff2ed", p.face);
+        if (!p.ultimateDash) this.effect("arc", e.x, e.y, .13, 37, dashIce, p.face);
       }
       for (const prop of this.props) {
         if (prop.alive && !p.struck.has(prop) && reach(prop, p.r + prop.r + 7)) {
@@ -546,35 +560,46 @@
       if (this.bufferedDash(input)) return true;
       p.moving = Boolean(input.x || input.y);
       if (p.dash > 0) {
+        const startX = p.x, startY = p.y;
         const elapsed = Math.min(p.dash, dt);
         const distance = R.dashSpeed * elapsed;
         const steps = Math.max(1, Math.ceil(distance / R.dashStep));
         for (let i = 0; i < steps && this.phase === "battle"; i++) {
           this.dashStep(p.dx * distance / steps, p.dy * distance / steps);
         }
+        if (this.phase !== "battle") return true;
         p.dash = Math.max(0, p.dash - elapsed);
+        const color = p.ultimateDash ? dashGold : dashIce;
+        if (p.dashTrail <= elapsed) {
+          const sample = p.dashTrail / elapsed;
+          const x = startX + (p.x - startX) * sample;
+          const y = startY + (p.y - startY) * sample;
+          this.effect("afterimage", x, y, .135, 0, color, p.face).ultimateDash = p.ultimateDash;
+          this.effect("speed_streak", x, y, .12, 48, color, p.face);
+          if (p.ultimateDash) this.effect("arc", x + p.dx * 13, y + p.dy * 13, .08, 39, color, p.face);
+          p.dashTrail += dashTrailInterval;
+        }
+        p.dashTrail -= elapsed;
         p.trailTimer -= elapsed;
         if (p.trailTimer <= 0) {
-          if (!p.ultimateDash) {
-            this.effect("ink", p.x, p.y, .23, 26, "#120d16", p.face);
-            this.effect("arc", p.x + p.dx * 13, p.y + p.dy * 13, .18, 42, "#ffe3e0", p.face);
-          }
           const flame = this.level("flame_dash");
           if (flame) this.flames.push({ x: p.x, y: p.y, life: [0, 1.1, 1.45, 1.8][flame] });
           p.trailTimer = .038;
         }
         if (!p.dash) {
+          p.dashRecover = 1;
+          this.effect("dash_brake", p.x, p.y, .19, 29, color, p.face);
           if (this.level("wind_step")) this.windTimer = 1.6;
           if (p.ultimateDash) {
             p.ultimateDash = false;
             this.freeze(p, 100, false);
-            this.ultimateSlash();
+            this.ultimateSlash(true);
             const dx = p.x - p.dashStartX;
             const dy = p.y - p.dashStartY;
-            this.effect("iai_line", p.dashStartX, p.dashStartY, .39, Math.hypot(dx, dy), "#fff4da", Math.atan2(dy, dx));
-            this.effect("sheathe", p.x - p.dy * 17, p.y + p.dx * 17 - 6, .34, 15, "#fff4da", p.face);
-            this.iaiFlash = Math.max(this.iaiFlash, .13);
-            K.audio.play("sheathe");
+            this.effect("iai_line", p.dashStartX, p.dashStartY, .48, Math.hypot(dx, dy), "#fff4da", Math.atan2(dy, dx));
+            this.effect("iai_sheathe", p.x, p.y, .39, 82, "#fff4da", p.face);
+            this.effect("iai_text", p.x, p.y - 48, .75, 0, "#ffd57b", 0, "✦ 奥义 · 真·一闪 ✦");
+            K.audio.play("ultimateEnd");
             return true;
           }
           if (this.bufferedDash(input)) return true;
@@ -645,7 +670,9 @@
         e.vx += Math.cos(direction) * push;
         e.vy += Math.sin(direction) * push;
       }
-      if (source !== "ultimate") this.effect("spark", e.x, e.y, .23, e.r + 10, e.color);
+      if (source === "ultimate") {
+        this.effect("iai_hit", e.x, e.y, .32, e.r + 16, "#fff4da", angle(origin, e));
+      } else this.effect("spark", e.x, e.y, .23, e.r + 10, e.color);
       if (e.hp) {
         if (e.type === "boss" && !e.enraged && e.hp < e.maxHp * .5) this.enrage(e);
         return;
@@ -657,7 +684,7 @@
         this.effect("iai_line", e.x - Math.cos(direction) * 80, e.y - Math.sin(direction) * 80,
           .38, 160, "#fff4da", direction);
         this.effect("sheathe", e.x, e.y, .32, e.r, "#fff4da", direction);
-        K.audio.play("sheathe");
+        if (source !== "ultimate") K.audio.play("sheathe");
       } else if (source !== "ultimate") this.effect("ring", e.x, e.y, .3, e.r + 17, "#ce6256");
       if (e === this.boss && !this.finalBossDown) {
         this.boss = null;
@@ -682,7 +709,9 @@
     }
 
     effect(type, x, y, life, radius, color, direction = 0, text = "") {
-      this.fx.push({ type, x, y, life, total: life, radius, color, direction, text });
+      const fx = { type, x, y, life, total: life, radius, color, direction, text };
+      this.fx.push(fx);
+      return fx;
     }
 
     blast(origin, radius, damage, force, color, hitsPlayer = false) {
@@ -1254,7 +1283,7 @@
           e.stage = "rush";
           e.windTotal = e.wind = .23 / this.tempo;
           e.rushHit = false;
-          this.effect("arc", e.x, e.y, .23, 32, "#d3a8ff", e.aim);
+          this.effect("ninja_arc", e.x, e.y, .23, 32, "#d3a8ff", e.aim);
           K.audio.play("dash");
         }
       } else if (e.stage === "rush") {
@@ -1363,6 +1392,19 @@
       if (this.phase !== "battle") return;
       this.whetstone = false;
       this.phase = result;
+      this.iaiStop = 0;
+      this.player.dash = this.player.dashRecover = this.player.dashTrail = 0;
+      this.player.ultimateDash = false;
+      if (result === "blessing") {
+        this.cameraZoom = this.iaiFlash = this.shake = 0;
+        this.fx = this.fx.filter(fx => !isDashEffect(fx.type));
+      } else {
+        for (const fx of this.fx) {
+          if (!isDashEffect(fx.type) || fx.life <= .24) continue;
+          fx.total *= .24 / fx.life;
+          fx.life = .24;
+        }
+      }
       K.audio.music(false, false);
       if (result === "win" || result === "blessing") {
         if (!this.waveDamaged && (this.wave === 3 || this.wave === 6 || this.wave === 9)) {
@@ -1373,30 +1415,38 @@
       this.onChange(result);
     }
 
+    updateIaiVisuals(dt) {
+      this.iaiFlash = Math.max(0, this.iaiFlash - dt);
+      this.cameraZoom = Math.max(0, this.cameraZoom - dt / cameraZoomTime);
+    }
+
     update(dt, input) {
       if (this.phase !== "battle") return;
       const p = this.player;
       const slow = Math.min(this.slowMo, dt);
       this.slowMo = Math.max(0, this.slowMo - dt);
       this.bulletTime = Math.max(0, this.bulletTime - dt);
-      this.iaiFlash = Math.max(0, this.iaiFlash - dt);
+      this.updateIaiVisuals(dt);
+      p.dashRecover = Math.max(0, p.dashRecover - dt / dashRecoverTime);
       this.parryChainTimer = Math.max(0, this.parryChainTimer - dt);
       if (!this.parryChainTimer) this.parryChain = 0;
       this.shake = Math.max(0, this.shake - dt * 44);
       this.flash = Math.max(0, this.flash - dt);
       for (const fx of this.fx) fx.life -= dt;
       this.fx = this.fx.filter(fx => fx.life > 0);
-      dt = dt - slow + slow * .28;
-      p.dashBuffer = input.dash ? .12 : Math.max(0, p.dashBuffer - dt);
-      this.time += dt;
-      this.intentIdle += dt;
-      if (this.intent < 100) this.intent = Math.max(0, this.intent - Math.min(dt, Math.max(0, this.intentIdle - 4)) * 4);
-      if (this.stop > 0) {
-        const frozen = Math.min(this.stop, dt);
-        this.stop -= frozen;
-        dt -= frozen;
-        if (!dt) return;
-      }
+      const frozen = Math.min(this.iaiStop, dt);
+      this.iaiStop -= frozen;
+      const active = dt - frozen;
+      const worldTime = dt - slow + slow * .28;
+      p.dashBuffer = input.dash ? .12 : Math.max(0, p.dashBuffer - worldTime);
+      this.time += worldTime;
+      this.intentIdle += worldTime;
+      if (this.intent < 100) this.intent = Math.max(0, this.intent - Math.min(worldTime, Math.max(0, this.intentIdle - 4)) * 4);
+      dt = active - Math.min(active, Math.max(0, slow - frozen)) * .72;
+      const parryStop = Math.min(this.stop, dt);
+      this.stop -= parryStop;
+      dt -= parryStop;
+      if (!dt) return;
       this.spawn(dt);
       if (this.updatePlayer(dt, input)) return;
       if (this.phase !== "battle") return;
@@ -1605,6 +1655,55 @@
     ctx.restore();
   }
 
+  function slideScarf(ctx, direction, wave, color) {
+    ctx.save();
+    ctx.translate(Math.cos(direction) * 4, Math.sin(direction) * 4 - 3);
+    ctx.rotate(direction);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(0, -2);
+    ctx.bezierCurveTo(-14, -8, -31, 5 + wave, -47, wave - 2);
+    ctx.quadraticCurveTo(-39, 9 + wave, -28, 6 + wave);
+    ctx.quadraticCurveTo(-11, 1, 1, 3);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function slidePose(ctx, direction, crouch) {
+    const side = Math.cos(direction);
+    ctx.translate(side * 5 * crouch, (4 + Math.sin(direction) * 5) * crouch);
+    ctx.scale(side < (crouch ? 0 : -.13) ? -1 : 1, 1);
+    ctx.rotate(.46 * crouch * Math.abs(side));
+    ctx.scale(1 + .22 * crouch, 1 - .18 * crouch);
+  }
+
+  function slideLegs(ctx, direction, crouch, far, near, edge) {
+    const side = Math.abs(Math.cos(direction));
+    const depth = Math.sin(direction);
+    const back = -6 - (4 + 9 * side) * crouch;
+    const front = 6 + (5 + 10 * side) * crouch;
+    const heel = 11 + (6 + side - depth * 7) * crouch;
+    const toe = 11 + (4 - side * 11 + depth * 7) * crouch;
+    shape(ctx, far, -9, 5, -3, 6, -5, heel - 5, back + 4, heel,
+      back, heel + 3, back - 3, heel, -12, heel - 4);
+    shape(ctx, near, 1, 5, 8, 3, 9 + 5 * crouch, toe - 3,
+      front, toe - 1, front + 3, toe + 3, front - 3, toe + 5, 7, 11, 0, 10);
+    shape(ctx, edge, front - 6, toe + 1, front + 1, toe + 1, front + 3, toe + 3, front - 4, toe + 4);
+  }
+
+  function slideWeapon(ctx, direction, strength, hot) {
+    ctx.save();
+    ctx.globalAlpha *= strength;
+    ctx.translate(Math.cos(direction) * 8, 8 + Math.sin(direction) * 8);
+    ctx.rotate(direction - .06);
+    shape(ctx, "#1b1726", -37, 4, -6, -2, 8, -2, 10, 1, -5, 3, -33, 7);
+    shape(ctx, hot ? "#a73230" : "#416a85", -51, 7, -23, 1, -6, -2, -6, 2, -35, 7);
+    shape(ctx, hot ? "#ffe3a3" : dashIce, -47, 7, -22, 3, -6, 0, -9, 2, -34, 6);
+    shape(ctx, "#e2ad71", -7, -4, -4, -4, -4, 4, -7, 4);
+    oval(ctx, 1, .2, 4.5, 3.2, "#efbe94");
+    ctx.restore();
+  }
+
   function samurai(ctx, p, game, time) {
     ctx.save();
     ctx.translate(p.x, p.y);
@@ -1633,23 +1732,38 @@
     ctx.restore();
     oval(ctx, 0, 8, 18, 8, "#07080dc9");
     ctx.save();
-    if (p.inv > 0 && !p.dash) ctx.globalAlpha = .62 + .38 * Math.abs(Math.cos(time * 26));
-    scarf(ctx, p);
-    if (game.weapon === "slash") {
+    const crouch = p.dash ? 1 : p.dashRecover ** 2 * (3 - 2 * p.dashRecover);
+    const direction = crouch ? Math.atan2(p.dy, p.dx) : p.face;
+    if (p.inv > 0 && !crouch) ctx.globalAlpha = .62 + .38 * Math.abs(Math.cos(time * 26));
+    if (crouch < 1) {
       ctx.save();
+      ctx.globalAlpha *= 1 - crouch;
+      scarf(ctx, p);
+      ctx.restore();
+    }
+    if (crouch) {
+      ctx.save();
+      ctx.globalAlpha *= crouch;
+      slideScarf(ctx, direction, Math.sin(time * 36) * 4, p.ultimateDash ? "#df4439" : "#cf394b");
+      ctx.restore();
+    }
+    if (game.weapon === "slash" && crouch < 1) {
+      ctx.save();
+      ctx.globalAlpha *= 1 - crouch;
       ctx.translate(0, 6);
       ctx.rotate(p.face - .26);
       shape(ctx, "#af8752", -30, -2, 9, -2.7, 12, 0, 9, 2.7, -29, 3.8, -33, 1.8);
       shape(ctx, "#171724", -29, -.8, 7, -1.4, 7, 1.4, -29, 2.4);
       ctx.restore();
     }
-    const flip = Math.cos(p.face) < -.13 ? -1 : 1;
-    const step = p.moving && !p.dash ? Math.sin(p.stride) * 2.6 : 0;
+    const step = p.moving ? Math.sin(p.stride) * 2.6 : 0;
     ctx.save();
-    ctx.scale(flip, 1);
-    if (p.dash) ctx.rotate(.21);
-    oval(ctx, -6, 9 + step, 4.3, 6, "#1c2330", .2);
-    oval(ctx, 6, 9 - step, 4.3, 6, "#1c2330", -.2);
+    slidePose(ctx, direction, crouch);
+    if (crouch) slideLegs(ctx, direction, crouch, "#17202d", "#314765", "#92b2ca");
+    else {
+      oval(ctx, -6, 9 + step, 4.3, 6, "#1c2330", .2);
+      oval(ctx, 6, 9 - step, 4.3, 6, "#1c2330", -.2);
+    }
     shape(ctx, "#91adc9", -8, -10, 8, -10, 15, 7, 7, 12, -11, 9, -15, 0);
     shape(ctx, "#263b59", -7, -9, 7, -8, 13, 7, 6, 10, -11, 7, -13, 0);
     shape(ctx, "#527599", -10, -6, -5, -8, 1, 1, 6, -8, 9, -4, 4, 5, -2, 6);
@@ -1658,9 +1772,15 @@
     shape(ctx, "#f3b865", -8, 3, 8, 2, 8, 3, -8, 4);
     shape(ctx, "#ffd68e", 1, 3, 4, 4.5, 1.5, 6, -1, 4.5);
     ctx.restore();
-    heldWeapon(ctx, p, game.weapon);
-    ctx.scale(flip, 1);
-    if (p.dash) ctx.rotate(.21);
+    if (crouch < 1) {
+      ctx.save();
+      ctx.globalAlpha *= 1 - crouch;
+      heldWeapon(ctx, p, game.weapon);
+      ctx.restore();
+    }
+    if (crouch) slideWeapon(ctx, direction, crouch, p.ultimateDash);
+    slidePose(ctx, direction, crouch);
+    ctx.translate(0, 1.7 * crouch);
     oval(ctx, 0, -11, 10, 8, "#deb081");
     ctx.fillStyle = "#e2464b";
     ctx.fillRect(-8, -8, 17, 3);
@@ -1680,10 +1800,23 @@
     ctx.beginPath();
     ctx.ellipse(0, -15.6, 16, 2.5, 0, 0, Math.PI);
     ctx.stroke();
-    const eyeOffset = Math.abs(Math.cos(p.face)) * 2;
+    if (crouch) {
+      ctx.save();
+      ctx.globalAlpha *= crouch;
+      shape(ctx, p.ultimateDash ? "#fd9b4d" : "#92e7ed", -19, -15, 4, -15.2, 21, -16.6, 14, -13.2, -10, -13);
+      shape(ctx, "#fff6d6", -17, -14.9, 7, -14.9, 20, -16.4, 13, -14.3, -8, -13.9);
+      const eye = p.ultimateDash ? "#ffbd69" : dashIce;
+      shape(ctx, eye, -3, -11.6, 1.4, -11.3, 1, -10, -1, -10.2);
+      shape(ctx, eye, 4, -11.3, 9, -12.4, 7, -10.1, 4.4, -10);
+      ctx.restore();
+    }
+    const eyeOffset = Math.abs(Math.cos(direction)) * 2;
     const eyeHeight = Math.sin(time * 3.1) > .994 ? .36 : 1.55;
-    oval(ctx, -3.5 + eyeOffset, -11, 1.35, eyeHeight, "#1a1421");
-    oval(ctx, 3.5 + eyeOffset, -11, 1.35, eyeHeight, "#1a1421");
+    if (crouch < 1) {
+      ctx.globalAlpha *= 1 - crouch;
+      oval(ctx, -3.5 + eyeOffset, -11, 1.35, eyeHeight, "#1a1421");
+      oval(ctx, 3.5 + eyeOffset, -11, 1.35, eyeHeight, "#1a1421");
+    }
     ctx.restore();
     const capacity = game.capacity;
     const gap = capacity > 12 ? 3.8 : 5;
@@ -2077,32 +2210,245 @@
   }
 
   function bladeStar(ctx, size, core) {
+    shape(ctx, "#e6a765", -size * .22, 0, 0, -size * .31, size * .22, 0, 0, size * .31);
+    shape(ctx, core, -size * .13, 0, 0, -size * .18, size * .13, 0, 0, size * .18);
     shape(ctx, "#dc925b", -size * .71, 0, -1.75, -1.5, 0, -size, 1.75, -1.5,
       size * .71, 0, 1.75, 1.5, 0, size, -1.75, 1.5);
     shape(ctx, core, -size * .59, 0, -.8, -.7, 0, -size * .84, .8, -.7,
       size * .59, 0, .8, .7, 0, size * .84, -.8, .7);
   }
 
-  function inkSlash(ctx, length, t, core) {
-    const end = length * (1 - (1 - Math.min(1, t / .17)) ** 3);
-    const width = Math.max(0, 1 - Math.max(0, t - .47) / .53) ** 2;
-    shape(ctx, "#120d19", 0, 0, end * .12, -4.1 * width, end * .53, -5.7 * width,
-      end * .76, -2.9 * width, end, 0, end * .91, 2.1 * width, end * .31, 5.1 * width, end * .05, 2 * width);
-    shape(ctx, "#59303c", end * .06, 1.1 * width, end * .43, 2.3 * width,
-      end * .87, 1.8 * width, end * .49, 3 * width, end * .19, 3.3 * width);
-    for (let i = 1; i <= 6; i++) {
-      const x = end * (i / 7);
-      const side = i % 2 ? -1 : 1;
-      shape(ctx, "#b38d81", x - 7 * width, side * 2.5 * width, x + 5 * width, side * 2.8 * width,
-        x + 9 * width, side * 2.3 * width);
-      oval(ctx, x, side * (6 + t * (10 + i % 3 * 4)), .9 + i % 3 * .4, .65, "#1b111b", side * .4);
-      if (i % 2) oval(ctx, x - t * 14, -side * (4 + t * (10 + i)), 2.1, .88, i === 3 ? "#f0be7f" : "#dc7774", t * 3 + i);
-    }
-    bladeTrace(ctx, 0, end, 2.6 * width, core);
+  function dashGhost(ctx, fx, t) {
+    const hot = fx.ultimateDash;
+    ctx.globalAlpha = (1 - t) ** 1.55 * (hot ? .49 : .61);
+    slideScarf(ctx, fx.direction, Math.sin(fx.x * .08 + fx.y * .06 + t * 3) * 4, hot ? "#ac3831" : "#465887");
+    slidePose(ctx, fx.direction, 1);
+    const ink = hot ? "#821f2b" : "#202440";
+    const edge = hot ? "#ff934d" : "#5d779e";
+    slideLegs(ctx, fx.direction, 1, ink, hot ? "#b2392d" : "#344269", edge);
+    shape(ctx, ink, -8, -10, 8, -10, 15, 7, 7, 12, -11, 9, -15, 0);
+    shape(ctx, edge, -12, -3, -4, -8, 7, -6, 10, 3, -7, 5);
+    oval(ctx, 1, -10, 10, 7, ink);
+    shape(ctx, edge, -19, -13, -5, -27, 1, -29, 17, -16, 19, -12, -7, -10);
+    shape(ctx, ink, -16, -13, 0, -27, 15, -15, 17, -13, -7, -11);
+    shape(ctx, hot ? "#ffcf75" : "#8fb8d3", -16, -12, 17, -14, 12, -11, -5, -10);
   }
 
-  function effects(ctx, list) {
+  function dashDust(ctx, fx, t, braking) {
+    const fade = 1 - t;
+    const reach = fx.radius * (.24 + .76 * t);
+    ctx.translate(0, 9);
+    ctx.rotate(fx.direction);
+    if (braking) ctx.translate(7, 0);
+    ctx.scale(1, .58);
+    for (let i = 0; i < 5; i++) {
+      const spread = (i - 2) * (4.2 + t * 6);
+      const x = -reach * (.42 + i % 3 * .21);
+      const width = (9 + i % 2 * 7) * (.6 + t * .74);
+      ctx.globalAlpha = fade * (braking ? .43 : .64);
+      shape(ctx, i % 2 ? "#a4a8af" : "#dad8d1", 2, spread * .25,
+        x + width * .2, spread - width * .32, x - width, spread + 1,
+        x - width * .44, spread + width * .29, x + width * .5, spread + width * .24);
+    }
+    ctx.globalAlpha = fade ** 2;
+    for (let i = 0; i < (braking ? 6 : 4); i++) {
+      const a = (i - (braking ? 2.5 : 1.5)) * (braking ? .43 : .32);
+      ctx.save();
+      ctx.rotate(a);
+      const x = -reach * (.68 + i % 3 * .19);
+      shape(ctx, i % 2 ? "#ffd59c" : fx.color, x - 16 * fade, 0, x + 2, -1.5,
+        x + 11 * fade, 0, x + 1, 1.5);
+      ctx.restore();
+    }
+    bladeStar(ctx, (braking ? 10 : 17) * fade, fx.color);
+  }
+
+  function dashWind(ctx, fx, t) {
+    const shift = fx.radius * t * .42;
+    const wind = ctx.createLinearGradient(-fx.radius - shift, 0, 8 - shift, 0);
+    wind.addColorStop(0, "#10121b00");
+    wind.addColorStop(.64, fx.color === dashGold ? "#d64e43b5" : "#7ed4f5a3");
+    wind.addColorStop(1, fx.color);
+    for (let i = -1; i <= 1; i++) {
+      const y = i * (9 + t * 7) + 4;
+      const x = -shift - Math.abs(i) * 9;
+      shape(ctx, wind, x - fx.radius, y + i * 4, x - 6, y - 1.25, x + 8, y, x - 10, y + .9);
+    }
+  }
+
+  function thrustArc(ctx, r, t, color) {
+    const nose = r * (.66 + .16 * t);
+    ctx.translate(0, 5);
+    ctx.scale(1, .62);
+    const edge = ctx.createLinearGradient(-r * .68, 0, nose, 0);
+    edge.addColorStop(0, "#21162400");
+    edge.addColorStop(.58, color === dashGold ? "#eb5445ac" : "#78c5d3a6");
+    edge.addColorStop(1, color);
+    ctx.fillStyle = edge;
+    ctx.beginPath();
+    ctx.moveTo(-r * .68, -r * .37);
+    ctx.quadraticCurveTo(nose * .88, -r * .3, nose, 0);
+    ctx.quadraticCurveTo(nose * .79, r * .31, -r * .49, r * .4);
+    ctx.quadraticCurveTo(nose * .61, r * .24, nose * .85, 0);
+    ctx.quadraticCurveTo(nose * .64, -r * .23, -r * .68, -r * .37);
+    ctx.fill();
+    shape(ctx, "#fff9e5", nose * .56, -r * .134, nose * .86, -r * .074, nose, 0,
+      nose * .89, r * .07, nose * .85, 0);
+  }
+
+  function inkSlash(ctx, length, t, core) {
+    if (!length) return;
+    const end = length * (1 - .83 * (1 - Math.min(1, t / .15)) ** 3);
+    const close = Math.max(0, (t - .48) / .52);
+    const start = length * .16 * close;
+    const span = end - start;
+    const w = Math.min(22, 6 + .115 * length) * (1 - close) ** 1.6;
+    const fire = ctx.createLinearGradient(0, -w, 0, w);
+    fire.addColorStop(0, "#a92338a6");
+    fire.addColorStop(.29, "#f54b3b");
+    fire.addColorStop(.51, "#ffdc90");
+    fire.addColorStop(.74, "#ff854a");
+    fire.addColorStop(1, "#89233124");
+    ctx.translate(start, 0);
+    shape(ctx, "#100b17", -span * .11, 3 * w / 10, span * .09, -w * .63, span * .29, -w * .51,
+      span * .43, -w * 1.06, span * .73, -w * .74, span * .91, -w * .36, span, 0,
+      span * .82, w * .59, span * .69, w * .42, span * .48, w * 1.08, span * .26, w * .77, span * .05, w * .42);
+    ctx.fillStyle = fire;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.bezierCurveTo(span * .24, -w * .45, span * .64, -w * 1.37, span, 0);
+    ctx.bezierCurveTo(span * .63, w * .32, span * .21, w * 1.16, 0, 0);
+    ctx.fill();
+    shape(ctx, "#ffdc97", 0, 0, span * .24, -w * .19, span * .7, -w * .12, span, 0,
+      span * .67, w * .27, span * .23, w * .16);
+    shape(ctx, core, span * .025, 0, span * .42, -w * .095, span, 0, span * .54, w * .12);
+    for (let i = 1; i <= 10; i++) {
+      const x = span * i / 11;
+      const side = i % 2 ? -1 : 1;
+      const y = side * (w * (.47 + i % 3 * .22) + close * (7 + i % 4 * 6));
+      shape(ctx, "#cabbacba", x - span * .105, y + w * .17, x - span * .026, y, x + span * .043, y - w * .11,
+        x - span * .029, y + w * .095);
+      const drift = side * (6 + w * .56 + t * (13 + i % 4 * 8));
+      if (i % 2) {
+        shape(ctx, i % 4 === 1 ? "#ffe1a0" : "#ff7655", x - 9, drift + side * 4, x - 1, drift, x - 3, drift - side * 2,
+          x + 8, drift - side * 7, x + 1, drift - side * 1.2, x + 3, drift + side * .3);
+      } else oval(ctx, x - t * 14, drift, 3.3, 1.25, "#ea5973", t * 4 + i);
+    }
+  }
+
+  function shockRing(ctx, radius, t, color) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1 + (1 - t) * 4;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, 0, TAU);
+    ctx.stroke();
+  }
+
+  function moonRibbon(ctx, radius, width, start, end, color) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, start, end);
+    for (let i = 31; i >= 0; i--) {
+      const fraction = i / 32;
+      const a = start + (end - start) * fraction;
+      const inner = radius - width * Math.sin(fraction * Math.PI) ** .72;
+      ctx.lineTo(Math.cos(a) * inner, Math.sin(a) * inner);
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function iaiCross(ctx, fx, t) {
+    const r = fx.radius;
+    const fade = 1 - t;
+    const sweep = Math.min(1, t * 8);
+    const start = -2.78;
+    const end = start + (.31 + .69 * (1 - (1 - sweep) ** 3)) * 5.88;
+    const width = 29 * fade ** 1.45;
+    ctx.rotate(fx.direction + .28);
+    const ink = ctx.createLinearGradient(-r, r * .63, r, -r * .7);
+    ink.addColorStop(0, "#190e193a");
+    ink.addColorStop(.37, "#0d0916ef");
+    ink.addColorStop(.72, "#261421ef");
+    ink.addColorStop(1, "#140b1570");
+    moonRibbon(ctx, r + 4, width * 1.4, start, end, ink);
+    const fire = ctx.createLinearGradient(-r, -r * .16, r, r * .24);
+    fire.addColorStop(0, "#99163700");
+    fire.addColorStop(.36, "#dc303a93");
+    fire.addColorStop(.73, "#ff6a49dc");
+    fire.addColorStop(.94, "#ffd483dc");
+    fire.addColorStop(1, "#ffc77815");
+    moonRibbon(ctx, r, width, start + .03, end, fire);
+    ctx.strokeStyle = "#fff4d9";
+    ctx.lineWidth = 1.15 + fade * 1.4;
+    ctx.beginPath();
+    ctx.arc(0, 0, r - 1, start + .12, end - .01);
+    ctx.stroke();
+    for (let i = 0; i < 10; i++) {
+      const a = start + (end - start) * (i + .6) / 10;
+      ctx.save();
+      ctx.rotate(a);
+      shape(ctx, i % 3 ? "#c9a49b95" : "#fff0cabb", r - width * .7, -12, r - 3, -8, r - 1, 6, r - 5, 0);
+      shape(ctx, "#1b101ac7", r + 4, -15, r + 9, -7, r + 5, 9, r + 4, 1);
+      ctx.restore();
+    }
+    const wave = r * (.15 + .96 * (1 - fade ** 2.8));
+    ctx.globalAlpha = fade ** 1.5 * .77;
+    shockRing(ctx, wave, t, "#ffe3ac");
+    ctx.globalAlpha *= .47;
+    shockRing(ctx, wave * .9, t, "#ff6954");
+    ctx.globalAlpha = fade * .82;
+    for (let i = 0; i < 12; i++) {
+      ctx.save();
+      ctx.rotate(i * TAU / 12);
+      const tip = wave * (.88 + i % 3 * .06);
+      shape(ctx, i % 3 ? "#facb9da6" : "#fff3d8", tip - (22 + i % 4 * 7) * fade, 0,
+        tip - 7, -1.5, tip + 5, 0, tip - 7, 1.5);
+      ctx.restore();
+    }
+    for (let i = 0; i < 16; i++) {
+      const a = i * TAU / 16 + Math.sin(i * 11) * .13;
+      const d = r * (.18 + (1 - fade ** 2) * (.66 + i % 5 * .09));
+      ctx.save();
+      ctx.translate(Math.cos(a) * d, Math.sin(a) * d);
+      ctx.rotate(a);
+      if (i % 2) shape(ctx, "#ffcc77", -11 * fade, 0, 0, -1.45, 4, 0, 0, 1.45);
+      else oval(ctx, 0, 0, 4.8 * (1 - t * .4), 1.9, "#e65670", i * .53 + t * 6);
+      ctx.restore();
+    }
+    ctx.globalAlpha = fade ** 1.65;
+    const reach = .48 + .52 * Math.min(1, t * 9);
+    for (let i = 0; i < 4; i++) {
+      ctx.save();
+      ctx.rotate(i * Math.PI / 4 - .37);
+      ctx.translate(0, (i - 1.5) * 13);
+      const span = r * (1 - i * .11) * reach;
+      bladeTrace(ctx, -span * .91, span, (2.6 - i * .25) * fade, fx.color);
+      ctx.restore();
+    }
+    bladeStar(ctx, 39 * (1 - t * .6), fx.color);
+  }
+
+  function iaiHit(ctx, fx, t) {
+    const r = fx.radius;
+    const width = 4.8 * (1 - t) ** 1.4;
+    const span = r * (.8 + t * .35);
+    ctx.rotate(fx.direction - .61);
+    bladeTrace(ctx, -span, span * 1.13, width, fx.color);
+    ctx.rotate(1.48);
+    bladeTrace(ctx, -span * .81, span, width * .8, "#ffe197");
+    bladeStar(ctx, r * .65 * (1 - t * .61), fx.color);
+    for (let i = 0; i < 6; i++) {
+      ctx.rotate(TAU / 6);
+      const x = r * (.43 + t * (1.08 + i % 3 * .22));
+      shape(ctx, i % 2 ? "#fdc16e" : "#ed6248", x - 11 * (1 - t), 0, x, -1.5, x + 4, 0, x, 1.5);
+    }
+  }
+
+  function effects(ctx, list, ground) {
     for (const fx of list) {
+      const onGround = fx.type === "afterimage" || fx.type === "dash_burst" || fx.type === "dash_brake";
+      if (onGround !== ground || fx.life <= 0) continue;
       const t = 1 - fx.life / fx.total;
       const r = fx.radius;
       ctx.save();
@@ -2112,32 +2458,38 @@
         ctx.rotate(fx.direction);
         if (fx.type === "violet_trail") ctx.translate(-r, 0);
         electricArc(ctx, r, fx.color, t * 8);
-      } else if (fx.type === "ink") {
+      } else if (fx.type === "afterimage") {
+        dashGhost(ctx, fx, t);
+      } else if (fx.type === "dash_burst" || fx.type === "dash_brake") {
+        dashDust(ctx, fx, t, fx.type === "dash_brake");
+      } else if (fx.type === "speed_streak") {
         ctx.rotate(fx.direction);
-        oval(ctx, -12, 0, 38, 13, fx.color);
-        oval(ctx, -19, -5, 27, 5, "#6f263a");
-        oval(ctx, -9, 6, 30, 2, "#a84248");
+        dashWind(ctx, fx, t);
       } else if (fx.type === "arc") {
+        ctx.rotate(fx.direction);
+        thrustArc(ctx, r, t, fx.color);
+      } else if (fx.type === "ninja_arc") {
         ctx.rotate(fx.direction);
         crescent(ctx, r * (1 + t * .16), "#d83050", .44);
         ctx.translate(4, 0);
         crescent(ctx, r * .91, fx.color, .23);
       } else if (fx.type === "iai_line") {
         ctx.rotate(fx.direction);
-        ctx.globalAlpha = t < .47 ? 1 : Math.min(1, (1 - t) / .53);
+        ctx.globalAlpha = Math.min(1, (1 - t) / .52);
         inkSlash(ctx, r, t, fx.color);
       } else if (fx.type === "iai_cross") {
-        const reveal = Math.min(1, .44 + t * 6);
-        for (let i = 0; i < 3; i++) {
-          ctx.save();
-          ctx.rotate(fx.direction + [-.82, .32, 1.24][i]);
-          ctx.translate(0, (i - 1) * 7);
-          ctx.globalAlpha *= 1 - i * .15;
-          bladeTrace(ctx, -r * [.83, .58, .37][i] * reveal, r * [.92, .48, .65][i] * reveal, 1.9 * (1 - t), fx.color);
-          ctx.restore();
-        }
-        ctx.rotate(fx.direction + .22);
-        bladeStar(ctx, 21 * (1 - t * .55), fx.color);
+        iaiCross(ctx, fx, t);
+      } else if (fx.type === "iai_hit") {
+        iaiHit(ctx, fx, t);
+      } else if (fx.type === "iai_sheathe") {
+        ctx.globalAlpha *= .72;
+        shockRing(ctx, r * (1 - .82 * (1 - t) ** 3), t, "#ffca83");
+        ctx.globalAlpha *= .56;
+        shockRing(ctx, r * (.12 + .6 * t), t, "#ff6849");
+        ctx.translate(-Math.sin(fx.direction) * 11, Math.cos(fx.direction) * 11 - 5);
+        ctx.rotate(fx.direction + .38);
+        ctx.globalAlpha = (1 - t) ** 1.4;
+        bladeStar(ctx, 39 * (1 - t * .74), fx.color);
       } else if (fx.type === "cut") {
         ctx.rotate(fx.direction);
         bladeTrace(ctx, -r, r, 1.65 * (1 - t), "#fff4dc");
@@ -2147,14 +2499,16 @@
       } else if (fx.type === "sheathe") {
         ctx.rotate(fx.direction + .38);
         bladeStar(ctx, r * (1 - t * .64), fx.color);
-      } else if (fx.type === "text") {
+      } else if (fx.type === "text" || fx.type === "iai_text") {
+        const title = fx.type === "iai_text";
         ctx.fillStyle = fx.color;
-        ctx.strokeStyle = "#211322";
-        ctx.lineWidth = 3;
-        ctx.font = "bold 14px system-ui, sans-serif";
+        ctx.strokeStyle = title ? "#9e2931" : "#211322";
+        ctx.lineWidth = title ? 4.5 : 3;
+        ctx.font = title ? 'bold 20px "KaiTi", "STKaiti", "Noto Serif CJK SC", serif' : "bold 14px system-ui, sans-serif";
         ctx.textAlign = "center";
-        ctx.strokeText(fx.text, 0, -t * 29);
-        ctx.fillText(fx.text, 0, -t * 29);
+        const y = -t * (title ? 41 : 29);
+        ctx.strokeText(fx.text, 0, y);
+        ctx.fillText(fx.text, 0, y);
       } else if (fx.type === "sakura_gale") {
         ctx.strokeStyle = fx.color;
         ctx.lineWidth = 2.5;
@@ -2205,16 +2559,48 @@
     }
   }
 
+  function iaiImpact(ctx, time, w, h) {
+    const edgeTime = .036;
+    const age = iaiFlashTime - time;
+    const ink = ctx.createRadialGradient(w / 2, h / 2, h * .085, w / 2, h / 2, Math.hypot(w, h) * .52);
+    ink.addColorStop(0, "#120a19a6");
+    ink.addColorStop(.45, "#170a1bb5");
+    ink.addColorStop(1, "#09060ff8");
+    ctx.save();
+    ctx.globalAlpha = .9 * (time / iaiFlashTime) ** .72;
+    ctx.fillStyle = ink;
+    ctx.fillRect(0, 0, w, h);
+    if (age < edgeTime) {
+      const edge = ctx.createLinearGradient(0, 0, w * .15, h);
+      edge.addColorStop(0, "#fff2b5");
+      edge.addColorStop(.21, "#ea873c");
+      edge.addColorStop(.52, "#7b2a3970");
+      edge.addColorStop(.85, "#e69552");
+      edge.addColorStop(1, "#fff9da");
+      ctx.globalAlpha = 1 - age / edgeTime * .67;
+      shape(ctx, edge, 0, 0, w, 0, w * .7, 5, w * .15, 11, 0, h * .19);
+      shape(ctx, edge, w, h, 0, h, w * .22, h - 6, w * .86, h - 13, w, h * .75);
+      shape(ctx, "#fff8da", 0, 0, w * .63, 0, w * .1, 4, 0, h * .14);
+      shape(ctx, "#fff8da", w, h, w * .37, h, w * .91, h - 5, w, h * .87);
+    }
+    ctx.restore();
+  }
+
   K.draw = (ctx, game, idleTime) => {
     const camera = game ? game.camera : { x: -K.view.w / 2, y: -K.view.h / 2 };
     const time = game ? game.time : idleTime;
     const shake = game ? game.shake : 0;
     const offsetX = -camera.x + Math.sin(time * 119) * shake;
     const offsetY = -camera.y + Math.cos(time * 91) * shake * .65;
+    const { w, h } = K.view;
+    const zoom = 1 + (game ? .048 * game.cameraZoom ** 3 : 0);
+    const worldX = w / 2 * (1 - zoom) + offsetX * zoom;
+    const worldY = h / 2 * (1 - zoom) + offsetY * zoom;
     ctx.fillStyle = "#090b10";
     ctx.fillRect(0, 0, K.view.w, K.view.h);
     ctx.save();
-    ctx.translate(offsetX, offsetY);
+    ctx.translate(worldX, worldY);
+    ctx.scale(zoom, zoom);
     A.floor(ctx, camera, time);
     if (game) {
       warnings(ctx, game);
@@ -2229,6 +2615,7 @@
     A.cover(ctx);
     if (game) {
       A.objects(ctx, game.props, time);
+      effects(ctx, game.fx, true);
       const actors = game.enemies.filter(e => e.hp > 0);
       actors.push(game.player);
       actors.sort((a, b) => a.y - b.y);
@@ -2246,26 +2633,22 @@
         ctx.fillStyle = "#ce3a4a19";
         ctx.fillRect(0, 0, K.view.w, K.view.h);
       }
-      if (game.iaiFlash > 0) {
-        const fade = game.iaiFlash / .24;
-        const cx = K.view.w / 2;
-        const cy = K.view.h / 2;
-        const ink = ctx.createRadialGradient(cx, cy, 94, cx, cy, 541);
-        ink.addColorStop(0, "#100b1600");
-        ink.addColorStop(.52, "#100b162d");
-        ink.addColorStop(1, "#0d0815e3");
+      if (game.iaiFlash > 0) iaiImpact(ctx, game.iaiFlash, w, h);
+      ctx.save();
+      ctx.translate(worldX, worldY);
+      ctx.scale(zoom, zoom);
+      const p = game.player;
+      if (p.dash > 0 && !p.ultimateDash) {
+        const t = 1 - p.dash / R.dashDuration;
+        const lead = 8 + 5 * t;
         ctx.save();
-        ctx.globalAlpha = fade;
-        ctx.fillStyle = ink;
-        ctx.fillRect(0, 0, K.view.w, K.view.h);
-        ctx.globalAlpha = Math.max(0, (fade - .82) * .32);
-        ctx.fillStyle = "#ffd59d";
-        ctx.fillRect(0, 0, K.view.w, K.view.h);
+        ctx.translate(p.x + p.dx * lead, p.y + p.dy * lead);
+        ctx.rotate(p.face);
+        ctx.globalAlpha = Math.min(1, p.dash / .045);
+        thrustArc(ctx, 44 - 5 * t, t, dashIce);
         ctx.restore();
       }
-      ctx.save();
-      ctx.translate(offsetX, offsetY);
-      effects(ctx, game.fx);
+      effects(ctx, game.fx, false);
       ctx.restore();
     }
     if (game && game.flash > 0) {

@@ -365,8 +365,10 @@
 
   function result() {
     const won = game.phase === "win";
+    game.cameraZoom = 0;
     game.iaiFlash = 0;
     game.flash = 0;
+    game.fx.length = 0;
     mode = "settled";
     const heading = won ? "破阵通关" : game.endless ? "无尽止步" : "阵中折刃";
     const detail = `${game.rules.name} · ${waveLabel()} · 本局弹反 ${game.parries} 次`;
@@ -755,13 +757,14 @@
       if (mode === "battle") updateHud();
     } else {
       accumulator = 0;
+      if (mode === "pause" && game) game.updateIaiVisuals(elapsed);
       if (mode === "result") {
         if (now >= resultUntil) result();
         else {
           game.time += elapsed;
           for (const fx of game.fx) fx.life = Math.max(0, fx.life - elapsed);
           game.shake = Math.max(0, game.shake - elapsed * 30);
-          game.iaiFlash = Math.max(0, game.iaiFlash - elapsed);
+          game.updateIaiVisuals(elapsed);
           game.flash = Math.max(0, game.flash - elapsed);
         }
       }

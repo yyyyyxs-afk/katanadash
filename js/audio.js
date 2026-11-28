@@ -38,7 +38,11 @@ window.Katana = window.Katana || {};
   }
 
   const sounds = {
-    dash(t) { brush(t, 5200, .18, .28); tone(t, 780, 170, .19, .12, "triangle"); },
+    dash(t) {
+      brush(t, 7600, .042, .17);
+      brush(t + .014, 3650, .14, .19);
+      tone(t, 940, 160, .15, .12, "triangle");
+    },
     parry(t, step) {
       const pitch = 2 ** ((step - 1) / 12);
       tone(t, 1980 * pitch, 2390 * pitch, .16, .18, "triangle");
@@ -51,9 +55,20 @@ window.Katana = window.Katana || {};
       tone(t + .09, 4790, 4630, .21, .065);
     },
     ultimate(t) {
-      tone(t, 118, 53, .19, .16, "triangle");
-      brush(t, 7000, .12, .23);
-      tone(t + .016, 1920, 760, .17, .12, "triangle");
+      tone(t, 84, 22, .33, .38);
+      tone(t, 146, 46, .19, .21, "triangle");
+      brush(t, 560, .25, .27);
+      brush(t + .027, 11500, .11, .29);
+      tone(t + .034, 3540, 520, .16, .15, "triangle");
+      tone(t + .045, 4870, 1780, .093, .075);
+      tone(t + .24, 2820, 2770, .47, .17, "triangle");
+      tone(t + .24, 4210, 4145, .36, .105);
+      tone(t + .246, 6230, 6100, .18, .075);
+      tone(t + .32, 2813, 2770, .41, .035);
+    },
+    ultimateEnd(t) {
+      tone(t, 132, 27, .25, .26);
+      brush(t, 1950, .16, .19);
     },
     sheathe(t) { tone(t, 2860, 2350, .17, .11); tone(t + .025, 3970, 3700, .12, .05); },
     clang(t) { brush(t, 6300, .065, .15); tone(t, 2490, 1840, .13, .12, "triangle"); },
