@@ -10,7 +10,7 @@
     dash: byId("btn-dash"), dashTitle: byId("dash-title"), dashMask: byId("dash-mask"), dashCount: byId("dash-count"),
     announcement: byId("announcement"), overlay: byId("overlay"), eyebrow: byId("eyebrow"),
     heading: byId("heading"), description: byId("description"), choices: byId("choices"), difficulty: byId("difficulty"),
-    reroll: byId("btn-reroll"),
+    reroll: byId("btn-reroll"), journey: byId("journey-bar"), schools: byId("school-strip"), quest: byId("main-quest"),
     records: byId("records"), controls: byId("controls"), rotate: byId("rotate"), closeRotate: byId("btn-rotate"),
     sealButton: byId("btn-seals"), sealGrid: byId("seal-grid"), sealToast: byId("seal-toast"),
     poster: byId("poster-modal"), posterImage: byId("poster-image"), posterDownload: byId("poster-download"),
@@ -24,6 +24,8 @@
   const records = { ronin: { wins: 0, parries: 0, wave: 0 }, shura: { wins: 0, parries: 0, wave: 0 } };
   const seals = new Set();
   const clearedWeapons = new Set();
+  const slainBosses = new Set();
+  const generals = Object.values(K.journey).filter(chapter => chapter.boss);
   const sealNotices = [];
   try {
     const saved = JSON.parse(localStorage.getItem(recordKey));
@@ -45,6 +47,9 @@
     }
     if (Array.isArray(saved?.clearedWeapons)) {
       for (const id of saved.clearedWeapons) if (Object.hasOwn(K.weapons, id)) clearedWeapons.add(id);
+    }
+    if (Array.isArray(saved?.slainBosses)) {
+      for (const { boss } of generals) if (saved.slainBosses.includes(boss)) slainBosses.add(boss);
     }
   } catch {
     // The seal collection remains usable for this session.
@@ -115,7 +120,7 @@
 
   function saveSeals() {
     try {
-      localStorage.setItem(sealKey, JSON.stringify({ seals: [...seals], clearedWeapons: [...clearedWeapons] }));
+      localStorage.setItem(sealKey, JSON.stringify({ seals: [...seals], clearedWeapons: [...clearedWeapons], slainBosses: [...slainBosses] }));
     } catch {
       // Keep this session's seal progress in memory.
     }
@@ -150,7 +155,12 @@
     if (Math.max(ronin.parries, shura.parries) >= 20) seals.add("parry_master");
     if (Math.max(ronin.wave, shura.wave) > 12) seals.add("endless_12");
     if (clearedWeapons.size === Object.keys(K.weapons).length) seals.add("all_weapons");
-    if (seals.size !== count) saveSeals();
+    const bossCount = slainBosses.size;
+    const reached = Math.max(ronin.wave, shura.wave);
+    for (const [wave, chapter] of Object.entries(K.journey)) {
+      if (chapter.boss && (ronin.wins || shura.wins || reached > Number(wave))) slainBosses.add(chapter.boss);
+    }
+    if (seals.size !== count || slainBosses.size !== bossCount) saveSeals();
   }
 
   function recordLine(id) {
@@ -193,6 +203,72 @@
     ctx.setTransform(ui.arena.width / K.view.w, 0, 0, ui.arena.height / K.view.h, 0, 0);
   }
 
+  function updateJourney() {
+    ui.journey.replaceChildren();
+    if (game.endless) {
+      ui.journey.textContent = `无尽修罗 · 第 ${Math.max(K.waves.length + 1, game.wave)} 关`;
+      return;
+    }
+    const current = game.wave + Number(mode === "blessing");
+    for (let wave = 1; wave <= K.waves.length; wave++) {
+      const chapter = K.journey[wave];
+      const node = document.createElement("span");
+      node.className = "journey-node";
+      node.textContent = chapter?.mark || wave;
+      node.classList.toggle("passed", wave < current);
+      node.classList.toggle("current", wave === current);
+      node.classList.toggle("general", Boolean(chapter?.boss));
+      if (wave === current) node.setAttribute("aria-current", "step");
+      const state = wave < current ? "，已通过" : wave === current ? "，当前" : "";
+      node.setAttribute("aria-label", `第 ${wave} 关${chapter?.boss ? ` · ${K.enemies[chapter.boss].name}` : ""}${state}`);
+      if (wave === 4 || wave === 7) node.classList.add("act-start");
+      ui.journey.append(node);
+    }
+  }
+
+  function updateSchools() {
+    ui.schools.replaceChildren();
+    for (const [id, school] of Object.entries(K.schools)) {
+      const item = document.createElement("span");
+      const ready = game.awakened(id);
+      const name = document.createElement("strong");
+      const progress = document.createElement("span");
+      const level = game.schoolLevels[id];
+      item.className = `school-progress school-${id}`;
+      item.classList.toggle("awakened", ready);
+      item.style.setProperty("--school-fill", `${Math.min(level / school.threshold, 1) * 100}%`);
+      item.title = `${school.awakening} · ${school.detail}`;
+      name.textContent = school.short;
+      progress.textContent = ready ? "已觉醒" : `${level}/${school.threshold}`;
+      item.append(name, progress);
+      ui.schools.append(item);
+    }
+  }
+
+  function updateQuest() {
+    ui.quest.replaceChildren("平妖主线");
+    for (const { boss, mark, short } of generals) {
+      const stamp = document.createElement("span");
+      const slain = slainBosses.has(boss);
+      stamp.classList.toggle("slain", slain);
+      stamp.textContent = `${mark} ${short}`;
+      stamp.setAttribute("aria-label", `${K.enemies[boss].name}${slain ? "已斩" : "待斩"}`);
+      ui.quest.append(stamp);
+    }
+  }
+
+  function announce(title, detail = "", duration = 1.25, style = "") {
+    announceUntil = game.time + duration;
+    ui.announcement.className = style;
+    ui.announcement.textContent = title;
+    if (detail) {
+      const sub = document.createElement("small");
+      sub.textContent = detail;
+      ui.announcement.append(sub);
+    }
+    ui.announcement.hidden = false;
+  }
+
   function menu(eyebrow, heading, description, options, footer = "", controls = "") {
     ui.overlay.hidden = false;
     ui.overlay.classList.toggle("weapon-select", mode === "home");
@@ -207,6 +283,12 @@
     ui.reroll.hidden = mode !== "blessing";
     ui.sealButton.hidden = mode !== "home";
     ui.sealGrid.hidden = mode !== "seals";
+    ui.journey.hidden = mode !== "blessing" && mode !== "pause";
+    ui.schools.hidden = mode !== "blessing";
+    ui.quest.hidden = mode !== "home";
+    if (!ui.journey.hidden) updateJourney();
+    if (!ui.schools.hidden) updateSchools();
+    if (!ui.quest.hidden) updateQuest();
     ui.records.textContent = footer;
     ui.records.hidden = !footer;
     ui.controls.textContent = controls;
@@ -226,10 +308,18 @@
         const label = document.createElement("span");
         const level = document.createElement("span");
         const badge = document.createElement("i");
-        button.classList.add("blessing-card", `reward-${decoration.category}`);
+        button.classList.add("blessing-card", `reward-${decoration.category}`, `school-${decoration.school}`);
         meta.className = "blessing-meta";
         label.className = "blessing-category";
-        label.textContent = categoryNames[decoration.category];
+        label.textContent = decoration.school === "general"
+          ? (decoration.category === "supply" ? "补给" : "武艺")
+          : K.schools[decoration.school].name;
+        if (decoration.category === "cursed") {
+          const cursed = document.createElement("small");
+          cursed.className = "cursed-label";
+          cursed.textContent = "妖刀";
+          label.append(cursed);
+        }
         level.className = "blessing-level";
         level.textContent = decoration.level;
         badge.className = "blessing-badge";
@@ -273,7 +363,7 @@
     }, { weapon: id, tag: w.tag }]);
     const controls = touchScreen.matches ? "左半拖动移动 · 右半轻点一闪" :
       "WASD / 方向键 / 拖拽移动　·　空格 / Shift 一闪　·　Esc 暂停　·　触屏左半摇杆 · 右半轻点一闪";
-    menu("K A T A N A D A S H", "一闪", `${idleStage.name} · 选一把武器，破三幕九阵`, choices, recordLine(difficulty), controls);
+    menu("K A T A N A D A S H", "一闪", "赤月降临 · 拔刀斩三将，破三幕九阵", choices, recordLine(difficulty), controls);
     ui.sealButton.textContent = `印章图鉴 ${seals.size} / ${Object.keys(K.seals).length}`;
   }
 
@@ -323,23 +413,26 @@
       unlockSeal(id);
       return;
     }
+    if (event === "bossSlain") {
+      if (!slainBosses.has(id)) {
+        slainBosses.add(id);
+        saveSeals();
+      }
+      return;
+    }
     if (event === "boss") {
       const { type } = game.boss;
       const { name } = K.enemies[type];
-      announceUntil = game.time + 1.65;
-      ui.announcement.textContent = `${game.endless ? "无尽修罗" : game.stage.act} · ${name}！`;
-      ui.announcement.classList.remove("reinforcement");
-      ui.announcement.hidden = false;
+      announce(`${game.endless ? "无尽修罗" : game.stage.act} · ${name}！`,
+        game.endless ? "" : K.journey[game.wave].story, 1.65);
       ui.boss.classList.toggle("hime", type === "hime");
       ui.boss.classList.toggle("miniboss", type === "miniboss");
       ui.boss.firstElementChild.textContent = name;
       return;
     }
     if (event === "reinforcement" || event === "enrage") {
-      announceUntil = game.time + (event === "reinforcement" ? 1.25 : 1.65);
-      ui.announcement.textContent = event === "reinforcement" ? `第 ${game.round} 阵增援！` : "赤鬼狂化！";
-      ui.announcement.classList.toggle("reinforcement", event === "reinforcement");
-      ui.announcement.hidden = false;
+      if (event === "reinforcement") announce(`第 ${game.round} 阵增援！`, "", 1.25, "reinforcement");
+      else announce("赤鬼狂化！", "", 1.65);
       if (event === "enrage") {
         ui.boss.classList.add("enraged");
         ui.boss.firstElementChild.textContent = "赤鬼大将 · 狂化";
@@ -358,9 +451,12 @@
     }
     clearInput();
     if (event === "wave") {
-      announceUntil = game.time + 1.25;
-      ui.announcement.textContent = `${waveLabel()} · ${game.stage.name}`;
-      ui.announcement.classList.remove("reinforcement");
+      const chapter = K.journey[game.wave];
+      const story = chapter && !chapter.boss ? chapter.story : "";
+      if (id) {
+        announce(`✦ 流派觉醒 ·【${K.schools[id].awakening}】✦`, story, 1.85, "awakening");
+        K.audio.play("awakening");
+      } else announce(`${waveLabel()} · ${game.stage.name}`, story, story ? 1.65 : 1.25);
       ui.boss.classList.remove("enraged", "miniboss", "hime");
       showBattle();
     } else if (event === "blessing") {
@@ -374,10 +470,10 @@
 
   function showBlessings(offers) {
     const choices = offers.map(id => {
-      const { title, icon, category, maxLevel, tiers } = K.blessings[id];
+      const { title, icon, category, school, maxLevel, tiers } = K.blessings[id];
       const current = game.level(id);
       const level = !maxLevel ? "一次性" : current ? `Lv.${current} → Lv.${current + 1}` : "新获得";
-      return [title, tiers[current], () => game.bless(id), { badge: icon, category, level }];
+      return [title, tiers[current], () => game.bless(id), { badge: icon, category, school, level }];
     });
     const unlocking = game.endless && game.wave === K.waves.length;
     menu(unlocking ? "无尽修罗" : `${waveLabel()}守住了`, "择一祝福",
@@ -558,6 +654,7 @@
   function pause() {
     if (mode === "battle") {
       mode = "pause";
+      game.intentBurst = 0;
       saveRecord();
       clearInput();
       K.audio.music(false, game.bossMusic);
@@ -852,7 +949,7 @@
         }
       }
     }
-    K.draw(ctx, game, now / 1000, idleStage);
+    K.draw(ctx, game, now / 1000, idleStage, mode === "battle");
     K.audio.tick();
     requestAnimationFrame(frame);
   }

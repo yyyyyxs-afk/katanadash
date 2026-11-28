@@ -54,6 +54,14 @@ window.Katana = window.Katana || {};
       tone(t + .055, 3210, 3160, .32, .1);
       tone(t + .09, 4790, 4630, .21, .065);
     },
+    awakening(t) {
+      brush(t, 4100, .27, .21);
+      tone(t, 146.83, 73.42, .58, .23, "triangle");
+      [293.66, 349.23, 440, 587.33].forEach((note, i) => {
+        tone(t + i * .07, note, note, .48, .115, "triangle");
+        tone(t + .24, note * 2, note * 2, .65, .052);
+      });
+    },
     ultimate(t) {
       tone(t, 84, 22, .33, .38);
       tone(t, 146, 46, .19, .21, "triangle");
