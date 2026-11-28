@@ -7,18 +7,21 @@
     mute: byId("btn-mute"), pause: byId("btn-pause"), stick: byId("stick"),
     dash: byId("btn-dash"), dashMask: byId("dash-mask"), dashCount: byId("dash-count"),
     announcement: byId("announcement"), overlay: byId("overlay"), eyebrow: byId("eyebrow"),
-    heading: byId("heading"), description: byId("description"), choices: byId("choices"),
+    heading: byId("heading"), description: byId("description"), choices: byId("choices"), difficulty: byId("difficulty"),
     records: byId("records"), controls: byId("controls"), rotate: byId("rotate"), closeRotate: byId("btn-rotate")
   };
   const ctx = ui.arena.getContext("2d");
   const stickKnob = ui.stick.firstElementChild;
-  const recordKey = "katanadash_records_v1";
-  const records = { wins: 0, parries: 0, wave: 0 };
+  const recordKey = "katanadash_records_v11";
+  const records = { ronin: { wins: 0, parries: 0, wave: 0 }, shura: { wins: 0, parries: 0, wave: 0 } };
   try {
     const saved = JSON.parse(localStorage.getItem(recordKey));
     if (saved) {
-      for (const key of Object.keys(records)) {
-        if (Number.isSafeInteger(saved[key]) && saved[key] >= 0) records[key] = saved[key];
+      for (const [id, record] of Object.entries(records)) {
+        if (!saved[id]) continue;
+        for (const key of Object.keys(record)) {
+          if (Number.isSafeInteger(saved[id][key]) && saved[id][key] >= 0) record[key] = saved[id][key];
+        }
       }
     }
   } catch {
@@ -27,6 +30,7 @@
 
   let game = null;
   let mode = "home";
+  let difficulty = "ronin";
   let muted = false;
   let previous = 0;
   let accumulator = 0;
@@ -36,8 +40,7 @@
   let healthKey = "";
   let ammoKey = "";
   let dashKey = "";
-  let lastWave = 0;
-  let lastRemaining = -1;
+  let waveKey = "";
   let announceUntil = 0;
   let resultUntil = 0;
   let dashQueued = false;
@@ -53,12 +56,13 @@
 
   function saveRecord(won = false) {
     if (!game) return;
-    const parries = Math.max(records.parries, game.parries);
-    const wave = Math.max(records.wave, game.wave);
-    if (!won && parries === records.parries && wave === records.wave) return;
-    records.parries = parries;
-    records.wave = wave;
-    if (won) records.wins++;
+    const record = records[game.difficulty];
+    const parries = Math.max(record.parries, game.parries);
+    const wave = Math.max(record.wave, game.wave);
+    if (!won && parries === record.parries && wave === record.wave) return;
+    record.parries = parries;
+    record.wave = wave;
+    if (won) record.wins++;
     try {
       localStorage.setItem(recordKey, JSON.stringify(records));
     } catch {
@@ -66,8 +70,9 @@
     }
   }
 
-  function recordLine() {
-    return `通关 ${records.wins} 次　·　单局最高弹反 ${records.parries} 次　·　最高波次 ${records.wave} / ${K.waves.length}`;
+  function recordLine(id) {
+    const record = records[id];
+    return `${K.difficulties[id].name}纪录 · 通关 ${record.wins} 次 · 单局最高弹反 ${record.parries} 次 · 最高关卡 ${record.wave} / ${K.waves.length}`;
   }
 
   function resize() {
@@ -91,6 +96,7 @@
     ui.eyebrow.textContent = eyebrow;
     ui.heading.textContent = heading;
     ui.description.textContent = description;
+    ui.difficulty.hidden = mode !== "home";
     ui.records.textContent = footer;
     ui.records.hidden = !footer;
     ui.controls.textContent = controls;
@@ -122,15 +128,18 @@
     K.audio.music(false, false);
     clearInput();
     const choices = Object.entries(K.weapons).map(([id, w]) => [w.name, w.info, () => {
-      game = new K.Game(id, change);
-      healthKey = ammoKey = dashKey = "";
-      lastWave = 0;
-      lastRemaining = -1;
+      game = new K.Game(id, difficulty, change);
+      healthKey = ammoKey = dashKey = waveKey = "";
       game.beginWave();
     }]);
-    menu("K A T A N A D A S H", "一闪", "暗墨庭院 · 选一把武器，破六重妖阵", choices, recordLine(),
+    menu("K A T A N A D A S H", "一闪", "暗墨庭院 · 选一把武器，破六重妖阵", choices, recordLine(difficulty),
       "WASD / 方向键 / 拖拽移动　·　空格 / Shift 一闪　·　Esc 暂停　·　触屏拖动摇杆");
   }
+
+  ui.difficulty.addEventListener("change", () => {
+    difficulty = ui.difficulty.querySelector("input:checked").value;
+    ui.records.textContent = recordLine(difficulty);
+  });
 
   function showBattle() {
     mode = "battle";
@@ -144,16 +153,30 @@
   }
 
   function change(event) {
+    if (event === "reinforcement" || event === "enrage") {
+      announceUntil = game.time + (event === "reinforcement" ? 1.25 : 1.65);
+      ui.announcement.textContent = event === "reinforcement" ? `第 ${game.round} 阵增援！` : "赤鬼狂化！";
+      ui.announcement.classList.toggle("reinforcement", event === "reinforcement");
+      ui.announcement.hidden = false;
+      if (event === "enrage") {
+        ui.boss.classList.add("enraged");
+        ui.boss.firstElementChild.textContent = "赤鬼大将 · 狂化";
+      }
+      return;
+    }
     saveRecord(event === "win");
     clearInput();
     if (event === "wave") {
       announceUntil = game.time + 1.25;
-      ui.announcement.textContent = game.wave === K.waves.length ? "终幕 · 赤鬼大将" : `第 ${game.wave} 波`;
+      ui.announcement.textContent = game.wave === K.waves.length ? "终幕 · 赤鬼大将" : `第 ${game.wave} 关`;
+      ui.announcement.classList.remove("reinforcement");
+      ui.boss.classList.remove("enraged");
+      ui.boss.firstElementChild.textContent = "赤鬼大将";
       showBattle();
     } else if (event === "blessing") {
       mode = "blessing";
       const choices = game.offer().map(id => [K.blessings[id].name, K.blessings[id].info, () => game.bless(id)]);
-      menu(`第 ${game.wave} 波守住了`, "择一祝福", "选定后进入下一波", choices);
+      menu(`第 ${game.wave} 关守住了`, "择一祝福", "选定后进入下一关", choices);
     } else {
       mode = "result";
       resultUntil = performance.now() + (event === "win" ? 360 : 270);
@@ -164,9 +187,9 @@
     const won = game.phase === "win";
     mode = "settled";
     const heading = won ? "破阵通关" : "阵中折刃";
-    const detail = `第 ${game.wave} 波　·　本局弹反 ${game.parries} 次`;
+    const detail = `${game.rules.name} · 第 ${game.wave} 关 · 本局弹反 ${game.parries} 次`;
     menu(won ? "赤鬼大将已倒下" : "暗墨庭院", heading, detail,
-      [["再战一局", "重新选武器", home]], recordLine());
+      [["再战一局", "重新选难度和武器", home]], recordLine(game.difficulty));
   }
 
   function pause() {
@@ -176,7 +199,7 @@
       clearInput();
       K.audio.music(false, game.wave === K.waves.length);
       ui.pause.textContent = "继续";
-      menu(`第 ${game.wave} 波`, "暂停", "", [["继续战斗", "", pause]]);
+      menu(`第 ${game.wave} 关`, "暂停", "", [["继续战斗", "", pause]]);
     } else if (mode === "pause") {
       K.audio.unlock();
       K.audio.music(true, game.wave === K.waves.length);
@@ -190,8 +213,8 @@
     const health = `${p.hp}/${p.shield}`;
     if (health !== healthKey) {
       healthKey = health;
-      ui.health.innerHTML = '<span>❤️</span>'.repeat(p.hp) + '<span class="spent">❤️</span>'.repeat(K.playerRules.health - p.hp) +
-        '<span>🛡️</span>'.repeat(p.shield) + '<span class="spent">🛡️</span>'.repeat(K.playerRules.shields - p.shield);
+      ui.health.innerHTML = '<span>❤️</span>'.repeat(p.hp) + '<span class="spent">❤️</span>'.repeat(game.rules.health - p.hp) +
+        '<span>🛡️</span>'.repeat(p.shield) + '<span class="spent">🛡️</span>'.repeat(game.rules.shields - p.shield);
       ui.health.setAttribute("aria-label", `生命 ${p.hp} 格，护盾 ${p.shield} 格`);
     }
     const capacity = game.capacity;
@@ -209,10 +232,10 @@
     }
     ui.dashMask.style.setProperty("--cooldown", `${p.recharge / K.playerRules.dashCooldown * 100}%`);
     const remaining = game.enemies.length + game.spawns.length;
-    if (lastWave !== game.wave || lastRemaining !== remaining) {
-      ui.wave.textContent = `第 ${game.wave} / ${K.waves.length} 波 · 妖魔 ${remaining}`;
-      lastWave = game.wave;
-      lastRemaining = remaining;
+    const wave = `第 ${game.wave} / ${K.waves.length} 关 · 阵 ${game.round}/${game.rounds.length} · 妖魔 ${remaining}`;
+    if (waveKey !== wave) {
+      ui.wave.textContent = wave;
+      waveKey = wave;
     }
     ui.boss.hidden = !game.boss || game.boss.hp <= 0;
     if (!ui.boss.hidden) ui.bossFill.style.transform = `scaleX(${game.boss.hp / game.boss.maxHp})`;

@@ -97,18 +97,44 @@
     return best;
   }
 
+  function prop(type, [x, y], r) {
+    return { type, x, y, r, hp: type === "barrel" ? 24 : 1, alive: true,
+      cooldown: 0, moving: false, vx: 0, vy: 0, hit: new Set() };
+  }
+
   function props(wave) {
     const objects = [];
     const offset = wave - 1;
-    const add = (type, [x, y], r) => objects.push({
-      type, x, y, r, hp: type === "barrel" ? 24 : 1, alive: true,
-      cooldown: 0, moving: false, vx: 0, vy: 0, hit: new Set()
-    });
-    for (let i = 0; i < (wave % 2 ? 3 : 2); i++) add("barrel", barrelSlots[(offset + i * 2) % 6], 15);
-    for (let i = 0; i < 2; i++) add("cart", cartSlots[(offset + i * 3) % 6], 20);
-    add("lamp", [-639, -27], 17);
-    add("lamp", [639, -27], 17);
+    for (let i = 0; i < 2; i++) objects.push(prop("barrel", barrelSlots[(offset + i * 2) % 6], 15));
+    objects.push(prop("cart", cartSlots[offset], 20));
+    if (wave === K.waves.length) objects.push(prop("cart", cartSlots[(offset + 3) % 6], 20));
+    objects.push(prop("lamp", [-639, -27], 17), prop("lamp", [639, -27], 17));
     return objects;
+  }
+
+  function reinforce(objects, player, preferCart) {
+    const barrels = objects.filter(p => p.alive && p.type === "barrel").length;
+    const carts = objects.filter(p => p.alive && p.type === "cart").length;
+    if (barrels >= 3 && carts >= 2) return null;
+    const cart = carts < 2 && (preferCart || barrels >= 3);
+    const slots = cart ? cartSlots : barrelSlots;
+    const r = cart ? 20 : 15;
+    let distance = Infinity;
+    let slot = null;
+    for (const point of slots) {
+      const [x, y] = point;
+      const d = Math.hypot(player.x - x, player.y - y);
+      if (d < r + player.r + 8 || d >= distance) continue;
+      if (objects.some(p => p.alive && Math.hypot(p.x - x, p.y - y) < p.r + r + 4)) continue;
+      distance = d;
+      slot = point;
+    }
+    if (slot) {
+      const object = prop(cart ? "cart" : "barrel", slot, r);
+      objects.push(object);
+      return object;
+    }
+    return null;
   }
 
   function floor(ctx, camera, time) {
@@ -280,5 +306,5 @@
     }
   }
 
-  K.arena = { halfW, halfH, screens, trace, move, route, props, floor, cover, objects };
+  K.arena = { halfW, halfH, screens, trace, move, route, props, reinforce, floor, cover, objects };
 })();

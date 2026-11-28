@@ -4,14 +4,20 @@
   const R = K.playerRules;
   const TAU = Math.PI * 2;
   const angle = (a, b) => Math.atan2(b.y - a.y, b.x - a.x);
+  const angleDelta = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
   const random = (min, max) => min + Math.random() * (max - min);
+  const shieldFront = Math.cos(75 * Math.PI / 180);
+  const ninjaReach = 220;
+  const parryRadius = 26;
 
   class Game {
-    constructor(weapon, onChange) {
+    constructor(weapon, difficulty, onChange) {
       this.weapon = weapon;
+      this.difficulty = difficulty;
+      this.rules = K.difficulties[difficulty];
       this.onChange = onChange;
       this.player = {
-        x: 0, y: 0, r: 13, face: 0, hp: R.health, shield: R.shields, inv: 0,
+        x: 0, y: 0, r: 13, face: 0, hp: this.rules.health, shield: this.rules.shields, inv: 0,
         shieldTimer: 0, ammo: K.weapons[weapon].clip, reload: 0, fire: 0,
         charges: 1, recharge: 0, dash: 0, dx: 1, dy: 0, burst: false,
         stride: 0, moving: false, trailTimer: 0, struck: new Set()
@@ -25,6 +31,8 @@
       this.fx = [];
       this.zones = [];
       this.flames = [];
+      this.killStreak = 0;
+      this.chainBursts = [];
       this.parries = 0;
       this.time = 0;
       this.wave = 0;
@@ -45,13 +53,24 @@
       this.fx = [];
       this.zones = [];
       this.flames = [];
+      this.chainBursts = [];
       this.enemies = [];
       this.spawns = [];
       this.boss = null;
       this.player.dash = 0;
       this.stop = 0;
-      const types = Object.entries(K.waves[this.wave - 1]);
+      this.round = 0;
+      this.rounds = K.waves[this.wave - 1];
       const bossWave = this.wave === K.waves.length;
+      this.beginRound();
+      K.audio.music(true, bossWave);
+      K.audio.play("wave");
+      this.onChange("wave");
+    }
+
+    beginRound() {
+      const { elite: eliteCount = 0, ...counts } = this.rounds[this.round++];
+      const types = Object.entries(counts);
       const entries = [];
       while (types.some(([, count]) => count > 0)) {
         for (const entry of types) {
@@ -61,27 +80,31 @@
           }
         }
       }
+      for (let i = 0; i < eliteCount; i++) entries.push("elite");
+      const bossWave = this.rounds.length === 1;
+      const groups = Math.ceil(entries.length / 3);
+      const spacing = bossWave ? 0 : (9.3 + (this.wave - 1) * .4) / (groups - 1);
       let i = 0;
-      for (const type of entries) {
-        const point = this.spawnPoint(type);
-        const delay = type === "boss" ? .15 : .3 + Math.floor(i++ / 4) * .66;
-        this.spawns.push({ ...point, type, delay });
+      for (const entry of entries) {
+        const elite = entry === "elite";
+        const type = elite ? "ronin" : entry;
+        const point = this.spawnPoint(type, elite);
+        const delay = type === "boss" ? .95 : .16 + Math.floor(i++ / 3) * spacing;
+        this.spawns.push({ ...point, type, elite, delay });
       }
-      K.audio.music(true, bossWave);
-      K.audio.play("wave");
-      this.onChange("wave");
     }
 
-    spawnPoint(type) {
+    spawnPoint(type, elite = false) {
       const p = this.player;
-      const r = K.enemies[type].r;
+      const r = K.enemies[type].r * (elite ? 1.18 : 1);
       let point;
       for (let attempt = 0; attempt < 64; attempt++) {
         point = { x: p.x + random(-430, 430), y: p.y + random(-215, 215), r };
         A.move(point, 0, 0);
         if (K.dist(p, point) < (type === "boss" ? 230 : 180)) continue;
         if (this.spawns.some(other => K.dist(other, point) < other.r + r + 8)) continue;
-        if (this.props.some(prop => K.dist(prop, point) < prop.r + r + 5)) continue;
+        if (this.enemies.some(other => other.hp > 0 && K.dist(other, point) < other.r + r + 8)) continue;
+        if (this.props.some(prop => prop.alive && K.dist(prop, point) < prop.r + r + 5)) continue;
         return point;
       }
       return point;
@@ -89,7 +112,7 @@
 
     offer() {
       const pool = Object.keys(K.blessings).filter(id => id !== "rice" && !this.blessings.has(id));
-      if (this.player.hp < R.health) pool.push("rice");
+      if (this.player.hp < this.rules.health) pool.push("rice");
       const choices = [];
       while (choices.length < 3) choices.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
       return choices;
@@ -97,7 +120,7 @@
 
     bless(id) {
       const p = this.player;
-      if (id === "rice") p.hp = Math.min(R.health, p.hp + 1);
+      if (id === "rice") p.hp = Math.min(this.rules.health, p.hp + 1);
       else this.blessings.add(id);
       if (id === "overcharge_clip") this.refill();
       if (id === "double_dash") p.charges++;
@@ -219,7 +242,7 @@
       this.effect("ring", shot.x, shot.y, .22, 36, "#ffdf88");
       this.freeze(shot, 105);
       if (this.blessings.has("thunder_parry")) this.lightning(target || shot);
-      if (this.blessings.has("parry_shield")) p.shield = Math.min(R.shields, p.shield + 1);
+      if (this.blessings.has("parry_shield")) p.shield = Math.min(this.rules.shields, p.shield + 1);
       K.audio.play("parry");
     }
 
@@ -234,14 +257,18 @@
       const count = this.shots.length;
       for (let i = 0; i < count; i++) {
         const shot = this.shots[i];
-        if (shot.live && shot.hostile && reach(shot, 39 + shot.r)) this.parry(shot);
+        if (shot.live && shot.hostile && reach(shot, parryRadius + shot.r)) this.parry(shot);
       }
       for (const e of this.enemies) {
         if (e.hp <= 0) continue;
         if (this.blessings.has("frost_blade") && reach(e, 52 + e.r)) e.frozen = 1.4;
         if (p.struck.has(e) || !reach(e, p.r + e.r + 8)) continue;
         p.struck.add(e);
-        this.damage(e, R.dashDamage, p, 235);
+        if (e.type === "shadow_ninja" && (e.stage === "ninja_wind" || e.stage === "rush")) {
+          e.stage = "idle";
+          e.stun = .35;
+        }
+        this.damage(e, e.type === "shield_oni" ? this.backstab(e, R.dashDamage) : R.dashDamage, p, 235);
         if (e.hp <= 0) p.recharge *= .5;
         else if (e.marks > 0) {
           e.marks--;
@@ -261,7 +288,7 @@
     updatePlayer(dt, input) {
       const p = this.player;
       p.inv = Math.max(0, p.inv - dt);
-      if (p.shield < R.shields) {
+      if (p.shield < this.rules.shields) {
         p.shieldTimer += dt;
         if (p.shieldTimer >= R.shieldDelay + R.shieldInterval) {
           p.shield++;
@@ -309,6 +336,7 @@
       else p.hp--;
       p.inv = R.invulnerability;
       p.shieldTimer = 0;
+      this.killStreak = 0;
       this.flash = .38;
       this.shake = 12;
       this.effect("text", p.x, p.y - 30, .55, 0, "#ff7e79", 0, "−1");
@@ -316,7 +344,12 @@
       if (!p.hp) this.finish("loss");
     }
 
-    damage(e, amount, origin, force = 0) {
+    backstab(e, amount) {
+      this.effect("text", e.x, e.y - e.r - 12, .68, 0, "#ffd398", 0, "背刺!");
+      return amount * 1.6;
+    }
+
+    damage(e, amount, origin, force = 0, playerKill = true) {
       if (this.phase !== "battle" || e.hp <= 0) return;
       e.hp = Math.max(0, e.hp - amount);
       e.hitFlash = .19;
@@ -327,9 +360,21 @@
         e.vy += Math.sin(direction) * push;
       }
       this.effect("spark", e.x, e.y, .23, e.r + 10, e.color);
-      if (e.hp) return;
+      if (e.hp) {
+        if (e.type === "boss" && !e.enraged && e.hp < e.maxHp * .5) this.enrage(e);
+        return;
+      }
       this.effect("ring", e.x, e.y, .3, e.r + 17, "#ce6256");
-      if (e.type === "boss") this.finish("win");
+      if (!playerKill) return;
+      if (this.blessings.has("blood_edge") && ++this.killStreak >= 6) {
+        this.killStreak = 0;
+        const p = this.player;
+        if (p.shield < this.rules.shields) {
+          p.shield++;
+          this.effect("text", p.x, p.y - 33, .72, 0, "#9debf6", 0, "嗜血刀意 · 盾 +1");
+        }
+      }
+      if (this.blessings.has("chain_blast") && Math.random() < .45) this.chainBursts.push(e);
     }
 
     effect(type, x, y, life, radius, color, direction = 0, text = "") {
@@ -341,7 +386,9 @@
       this.effect("spark", origin.x, origin.y, .51, radius, color);
       this.shake = Math.max(this.shake, radius * .09);
       for (const e of this.enemies) {
-        if (e !== origin && K.dist(origin, e) <= radius + e.r) this.damage(e, damage, origin, force);
+        if (e === origin || e.hp <= 0 || K.dist(origin, e) > radius + e.r) continue;
+        if (e.type === "shield_oni") e.stun = Math.max(e.stun, 1.2);
+        this.damage(e, damage, origin, force, !hitsPlayer);
       }
       if (hitsPlayer && K.dist(origin, this.player) <= radius + this.player.r) this.hurt();
       K.audio.play("blast");
@@ -393,6 +440,7 @@
           if (e.hp <= 0 || p.hit.has(e)) continue;
           if (K.segmentDistance(p.x, p.y, x, y, e.x, e.y) > p.r + e.r) continue;
           p.hit.add(e);
+          if (e.type === "shield_oni") e.stun = Math.max(e.stun, 1.2);
           this.damage(e, 65, p, 450);
         }
         p.x = x;
@@ -441,6 +489,26 @@
       return t >= 0 && t <= 1 ? t : Infinity;
     }
 
+    hitEnemy(e, shot, x, y) {
+      let amount = shot.damage;
+      if (e.type === "shield_oni") {
+        const front = -(Math.cos(e.face) * shot.vx + Math.sin(e.face) * shot.vy) / shot.speed;
+        if (front >= shieldFront && !e.stun && (shot.type === "kunai" || shot.type === "fan")) {
+          if (e.hitFlash < .1) {
+            const away = angle(e, { x, y });
+            this.effect("ricochet", x, y, .18, 21, "#fff9e8", away);
+            K.audio.play("clang");
+          }
+          e.hitFlash = .1;
+          return;
+        }
+        if (shot.type === "slash") e.stun = Math.max(e.stun, .9);
+        if (front <= -shieldFront) amount = this.backstab(e, amount);
+      }
+      this.damage(e, amount, shot, shot.type === "parry" ? 105 : 34);
+      if (shot.type !== "parry" && this.blessings.has("soul_mark")) e.marks = Math.min(3, e.marks + 1);
+    }
+
     updateShots(dt) {
       const p = this.player;
       const count = this.shots.length;
@@ -467,7 +535,7 @@
         const y = s.y + (ny - s.y) * wall;
         if (s.hostile) {
           if (p.dash > 0) {
-            const t = this.hitFriendly(s, p, x, y, 26);
+            const t = this.hitFriendly(s, p, x, y, parryRadius - p.r);
             if (t !== Infinity) {
               const px = s.x + (x - s.x) * t;
               const py = s.y + (y - s.y) * t;
@@ -503,10 +571,7 @@
             if (hit.prop ? !body.alive : body.hp <= 0) continue;
             s.hit.add(body);
             if (hit.prop) this.activate(body, false, s.damage);
-            else {
-              this.damage(body, s.damage, s, s.type === "parry" ? 105 : 34);
-              if (s.type !== "parry" && this.blessings.has("soul_mark")) body.marks = Math.min(3, body.marks + 1);
-            }
+            else this.hitEnemy(body, s, s.x + (x - s.x) * hit.t, s.y + (y - s.y) * hit.t);
             if (!s.piercing) {
               s.live = false;
               break;
@@ -523,17 +588,23 @@
     spawn(dt) {
       for (const spawn of this.spawns) {
         spawn.delay -= dt;
-        if (spawn.delay > -.7) continue;
-        const base = K.enemies[spawn.type];
-        const e = {
-          ...spawn, ...base, maxHp: base.hp, face: 0, vx: 0, vy: 0, cooldown: random(.35, 1.2),
-          hitFlash: 0, stun: 0, frozen: 0, flameHit: 0, marks: 0, attack: 0, wind: 0,
-          stage: "idle", combo: 0, aim: 0, rushHit: false, stride: 0, waypoint: null
-        };
-        this.enemies.push(e);
-        if (e.type === "boss") this.boss = e;
+        if (spawn.delay <= -.7) this.spawnEnemy(spawn);
       }
       this.spawns = this.spawns.filter(s => s.delay > -.7);
+    }
+
+    spawnEnemy(spawn) {
+      const base = K.enemies[spawn.type];
+      const hp = base.hp * this.rules.enemyHp * (spawn.elite ? 1.85 : 1);
+      const e = {
+        ...spawn, hp, maxHp: hp, speed: base.speed * this.rules.enemySpeed, color: base.color,
+        face: angle(spawn, this.player), turn: 0, vx: 0, vy: 0,
+        cooldown: (spawn.type === "shadow_ninja" ? random(1.5, 3.2) : random(.35, 1.2)) / this.rules.tempo,
+        hitFlash: 0, stun: 0, frozen: 0, flameHit: 0, marks: 0, attack: 0, wind: 0, windTotal: 0,
+        stage: "idle", combo: 0, aim: 0, rushHit: false, stride: 0, waypoint: null, enraged: false
+      };
+      this.enemies.push(e);
+      if (e.type === "boss") this.boss = e;
     }
 
     walk(e, target, dt, speed = e.speed) {
@@ -553,9 +624,10 @@
           dy += (e.y - other.y) / d * .55 * (1 - d / limit);
         }
       }
-      e.face = Math.atan2(dy, dx);
+      const heading = Math.atan2(dy, dx);
+      if (e.type !== "shield_oni") e.face = heading;
       e.stride += dt * 12;
-      A.move(e, Math.cos(e.face) * speed * dt, Math.sin(e.face) * speed * dt);
+      A.move(e, Math.cos(heading) * speed * dt, Math.sin(heading) * speed * dt);
     }
 
     hostile(origin, aim, speed, type) {
@@ -563,29 +635,62 @@
       this.projectile(origin, aim, speed, 1, r, 2.15, type, "#fa565a", true);
     }
 
+    enrage(e) {
+      e.enraged = true;
+      e.stage = "idle";
+      e.attack = 0;
+      e.cooldown = .4;
+      this.shake = Math.max(this.shake, 22);
+      this.flash = .38;
+      this.effect("ring", e.x, e.y, .65, 110, "#ff4b4b");
+      this.effect("text", e.x, e.y - 56, 1.15, 0, "#ff7a64", 0, "赤鬼狂化！");
+      for (let i = 0; i < 2; i++) {
+        const type = "shield_oni";
+        const point = this.spawnPoint(type);
+        this.spawnEnemy({ ...point, type, elite: false });
+        this.effect("ring", point.x, point.y, .45, 43, "#ff6554");
+      }
+      K.audio.play("thunder");
+      this.onChange("enrage");
+    }
+
     bossFan(e, side) {
       const origin = {
         x: e.x - Math.sin(e.aim) * 23 * side,
         y: e.y + Math.cos(e.aim) * 23 * side
       };
-      for (let i = -4; i <= 4; i++) this.hostile(origin, e.aim - side * .16 + i * .17, side > 0 ? 350 : 435, "moon");
+      const count = e.enraged ? 5 : 4;
+      const speed = side > 0 ? 350 : 435;
+      for (let i = -count; i <= count; i++) {
+        const aim = e.aim - side * .16 + i * (e.enraged ? .135 : .17);
+        this.hostile(origin, aim, speed, "moon");
+        if (e.enraged) this.hostile(origin, aim + side * .065, speed + 135, "moon");
+      }
+    }
+
+    rushStep(e, dt, reach, p) {
+      const distance = reach * Math.min(dt, e.wind) / e.windTotal;
+      const dx = Math.cos(e.aim) * distance;
+      const dy = Math.sin(e.aim) * distance;
+      const hit = A.trace(e.x, e.y, e.x + dx, e.y + dy, e.r - 2);
+      const steps = Math.max(1, Math.ceil(distance * hit / R.dashStep));
+      for (let i = 0; i < steps; i++) {
+        A.move(e, dx * hit / steps, dy * hit / steps);
+        if (!e.rushHit && K.dist(e, p) < e.r + p.r + 8 && A.trace(e.x, e.y, p.x, p.y) === 1) {
+          e.rushHit = true;
+          this.hurt();
+        }
+      }
+      e.wind -= dt;
     }
 
     bossStep(e, dt, d, p) {
+      const tempo = this.rules.tempo;
       if (e.stage === "rush") {
-        const distance = 530 * Math.min(dt, e.wind);
-        const steps = Math.max(1, Math.ceil(distance / R.dashStep));
-        for (let i = 0; i < steps; i++) {
-          A.move(e, Math.cos(e.aim) * distance / steps, Math.sin(e.aim) * distance / steps);
-          if (!e.rushHit && K.dist(e, p) < e.r + p.r + 12 && A.trace(e.x, e.y, p.x, p.y) === 1) {
-            e.rushHit = true;
-            this.hurt();
-          }
-        }
-        e.wind -= dt;
+        this.rushStep(e, dt, 228, p);
         if (e.wind <= 0) {
           e.stage = "idle";
-          e.cooldown = 1;
+          e.cooldown = (e.enraged ? .75 : 1) / tempo;
         }
       } else if (e.stage === "casting") {
         e.wind -= dt;
@@ -593,23 +698,25 @@
         if (e.combo === 0) {
           this.bossFan(e, 1);
           e.stage = "cross";
-          e.wind = .24;
+          e.wind = (e.enraged ? .18 : .24) / tempo;
           return;
         }
         if (e.combo === 1) {
-          for (let i = 0; i < 3; i++) {
-            const aim = angle(e, p) + i * 2.4;
-            const offset = i * 43;
+          const count = e.enraged ? 5 : 3;
+          const heading = angle(e, p);
+          for (let i = 0; i < count; i++) {
+            const aim = heading + i * (e.enraged ? .45 : 2.4);
+            const offset = i * (e.enraged ? 31 : 43);
             const x = K.clamp(p.x + Math.cos(aim) * offset, -A.halfW + 57, A.halfW - 57);
             const y = K.clamp(p.y + Math.sin(aim) * offset, -A.halfH + 57, A.halfH - 57);
-            const delay = .56 + i * .22;
+            const delay = (.56 + i * (e.enraged ? .17 : .22)) / tempo;
             this.zones.push({ x, y, radius: 57, timer: delay, total: delay, hostile: true });
           }
           e.stage = "idle";
-          e.cooldown = 1.35;
+          e.cooldown = (e.enraged ? 1.15 : 1.35) / tempo;
         } else {
           e.stage = "rush";
-          e.wind = .43;
+          e.windTotal = e.wind = (e.enraged ? .30 : .43) / tempo;
           e.rushHit = false;
           K.audio.play("dash");
         }
@@ -618,19 +725,42 @@
         if (e.wind <= 0) {
           this.bossFan(e, -1);
           e.stage = "idle";
-          e.cooldown = .95;
+          e.cooldown = (e.enraged ? .75 : .95) / tempo;
         }
       } else if (e.cooldown <= 0) {
         e.combo = e.attack++ % 3;
         e.stage = "casting";
         e.aim = angle(e, p);
         e.face = e.aim;
-        e.wind = e.combo === 2 ? .82 : .48;
+        const wind = e.combo === 2 ? .82 : .48;
+        e.windTotal = e.wind = wind / (tempo * (e.enraged ? 1.24 : 1));
       } else if (d > 155 || A.trace(e.x, e.y, p.x, p.y) < 1) this.walk(e, p, dt);
+    }
+
+    ninjaStep(e, dt, d, clear, p) {
+      if (e.stage === "ninja_wind") {
+        e.wind -= dt;
+        if (e.wind <= 0) {
+          e.stage = "rush";
+          e.windTotal = e.wind = .23 / this.rules.tempo;
+          e.rushHit = false;
+          this.effect("arc", e.x, e.y, .23, 32, "#d3a8ff", e.aim);
+          K.audio.play("dash");
+        }
+      } else if (e.stage === "rush") {
+        this.rushStep(e, dt, ninjaReach, p);
+        if (e.wind <= 0) e.stage = "idle";
+      } else if (d <= ninjaReach && clear && !e.cooldown) {
+        e.aim = e.face = angle(e, p);
+        e.stage = "ninja_wind";
+        e.windTotal = e.wind = .55;
+        e.cooldown = 3.2 / this.rules.tempo;
+      } else if (d > 38 || !clear) this.walk(e, p, dt);
     }
 
     updateEnemies(dt) {
       const p = this.player;
+      const tempo = this.rules.tempo;
       for (const e of this.enemies) {
         if (e.hp <= 0 || this.phase !== "battle") continue;
         e.hitFlash = Math.max(0, e.hitFlash - dt);
@@ -653,7 +783,15 @@
           continue;
         }
         const clear = A.trace(e.x, e.y, p.x, p.y) === 1;
-        if (e.type === "ronin") {
+        if (e.type === "shadow_ninja") {
+          this.ninjaStep(e, dt, d, clear, p);
+        } else if (e.type === "ronin" || e.type === "shield_oni") {
+          const heavy = e.type === "shield_oni";
+          if (heavy) {
+            const turn = K.clamp(angleDelta(e.face, angle(e, p)) * 3, -1.85, 1.85);
+            e.turn += (turn - e.turn) * Math.min(1, dt * 7);
+            e.face += e.turn * dt;
+          }
           if (e.stage === "wind") {
             e.wind -= dt;
             if (e.wind <= 0) {
@@ -666,14 +804,14 @@
             e.wind -= dt;
             if (e.wind <= 0) {
               e.stage = "idle";
-              e.cooldown = 1.05;
+              e.cooldown = (heavy ? 1.45 : 1.05) / tempo;
             }
-          } else if (d < 60 && clear && !e.cooldown) {
-            e.aim = angle(e, p);
+          } else if (d < 60 && clear && !e.cooldown && (!heavy || Math.abs(angleDelta(e.face, angle(e, p))) < .8)) {
+            e.aim = heavy ? e.face : angle(e, p);
             e.face = e.aim;
             e.stage = "wind";
-            e.wind = .25;
-          } else if (d > 23 || !clear) this.walk(e, p, dt);
+            e.windTotal = e.wind = (heavy ? .42 : .25) / tempo;
+          } else if (d > e.r + 10 || !clear) this.walk(e, p, dt);
         } else if (e.type === "oni_bomb") {
           if (e.stage === "fuse") {
             e.wind -= dt;
@@ -683,7 +821,7 @@
             }
           } else if (d <= 85 && clear) {
             e.stage = "fuse";
-            e.wind = .85;
+            e.windTotal = e.wind = .85 / tempo;
           } else this.walk(e, p, dt);
         } else if (e.stage === "aim") {
           e.wind -= dt;
@@ -692,15 +830,14 @@
             if (e.type === "archer") this.hostile(e, e.face, 720, "arrow");
             else for (let i = -2; i <= 2; i++) this.hostile(e, e.face + i * .22, 305, "orb");
             e.stage = "idle";
-            e.cooldown = e.type === "archer" ? 1.62 : 1.87;
+            e.cooldown = (e.type === "archer" ? 1.32 : 1.48) / tempo;
           }
         } else if (!e.cooldown && d < 466 && clear) {
           e.stage = "aim";
           e.face = angle(e, p);
-          e.wind = e.type === "archer" ? 1 : .62;
+          e.windTotal = e.wind = (e.type === "archer" ? .76 : .5) / tempo;
         } else if (d > (e.type === "archer" ? 262 : 222) || !clear) this.walk(e, p, dt);
       }
-      this.enemies = this.enemies.filter(e => e.hp > 0);
     }
 
     finish(result) {
@@ -733,12 +870,26 @@
       this.updateZones(dt);
       this.updateEnemies(dt);
       this.updateShots(dt);
+      for (const enemy of this.chainBursts) this.blast(enemy, 82, 42, 245, "#ee5247");
+      this.chainBursts.length = 0;
+      this.enemies = this.enemies.filter(e => e.hp > 0);
+      if (this.phase === "battle" && this.boss && !this.boss.hp) {
+        this.finish("win");
+        return;
+      }
       for (const f of this.flames) f.life -= dt;
       this.flames = this.flames.filter(f => f.life > 0);
       const p = this.player;
       this.camera.x += (K.clamp(p.x - K.view.w / 2, -A.halfW - 10, A.halfW + 10 - K.view.w) - this.camera.x) * Math.min(1, dt * 10);
       this.camera.y += (K.clamp(p.y - K.view.h / 2, -A.halfH - 10, A.halfH + 10 - K.view.h) - this.camera.y) * Math.min(1, dt * 10);
-      if (this.phase === "battle" && !this.spawns.length && !this.enemies.length) this.finish("blessing");
+      if (this.phase === "battle" && !this.spawns.length) {
+        if (this.round < this.rounds.length && this.enemies.length <= 3) {
+          const prop = A.reinforce(this.props, p, this.round === 2);
+          if (prop) this.effect("ring", prop.x, prop.y, .45, 39, "#ffd186");
+          this.beginRound();
+          this.onChange("reinforcement");
+        } else if (!this.enemies.length) this.finish("blessing");
+      }
     }
   }
 
@@ -835,22 +986,60 @@
     ctx.restore();
   }
 
+  function ironShield(ctx, e) {
+    ctx.save();
+    const forwardX = Math.cos(e.face);
+    const forwardY = Math.sin(e.face);
+    ctx.translate(forwardX * 17, forwardY * 15);
+    ctx.rotate(-forwardX * .2 + (e.stun > 0 ? .35 : 0));
+    ctx.scale(.85 + Math.abs(forwardY) * .22, 1 + e.hitFlash);
+    shape(ctx, "#e0ad88", -12, -10, 0, -14, 12, -10, 11, 7, 0, 16, -11, 7);
+    shape(ctx, e.stun > 0 ? "#643a42" : "#a92f3b", -9, -8, 0, -11, 9, -8, 8, 6, 0, 12, -8, 6);
+    shape(ctx, "#eb8077", 0, -7, 4, -1, 0, 6, -4, -1);
+    oval(ctx, -7, -6, 1.15, 1.15, "#ffd9a2");
+    oval(ctx, 7, -6, 1.15, 1.15, "#ffd9a2");
+    ctx.restore();
+  }
+
   function demon(ctx, e) {
     ctx.save();
     ctx.translate(e.x, e.y);
     const boss = e.type === "boss";
+    const heavy = e.type === "shield_oni";
+    const ninja = e.type === "shadow_ninja";
+    const shieldBehind = heavy && Math.sin(e.face) < -.25;
     const stretch = 1 + e.hitFlash * 1.9;
     const flip = Math.cos(e.face) < 0 ? -1 : 1;
     oval(ctx, 0, 9, e.r + 1, e.r * .53, "#08080caf");
+    if (e.enraged) {
+      const aura = ctx.createRadialGradient(0, -12, 13, 0, -12, 61);
+      aura.addColorStop(0, "#ff23237d");
+      aura.addColorStop(.64, "#ff392e53");
+      aura.addColorStop(1, "#ff302500");
+      oval(ctx, 0, -12, 62, 61, aura);
+    }
+    if (shieldBehind) ironShield(ctx, e);
+    ctx.save();
     ctx.scale(flip * stretch, 1 / stretch);
     if (boss) ctx.scale(1.95, 1.95);
+    else if (heavy) ctx.scale(1.26, 1.26);
+    else if (e.elite) ctx.scale(1.18, 1.18);
     const frozen = e.frozen > 0 || e.stun > 0;
-    const mask = e.hitFlash > .105 ? "#ffe8cb" : frozen ? "#a2ddef" : e.color;
+    const mask = e.hitFlash > .105 ? "#ffe8cb" : frozen ? "#a2ddef" : e.enraged ? "#ff5349" : e.color;
     const foot = Math.sin(e.stride) * 2.3;
     oval(ctx, -6, 8 + foot, 4.5, 5.5, "#211923");
     oval(ctx, 6, 8 - foot, 4.5, 5.5, "#211923");
-    shape(ctx, boss ? "#6e2b34" : "#3d2939", -7, -11, 8, -10, 14, 6, 7, 11, -11, 9, -14, 1);
-    if (e.type === "archer") {
+    const armor = e.enraged ? "#a32831" : boss ? "#6e2b34" : heavy ? "#303741" : ninja ? "#35234e" : "#3d2939";
+    shape(ctx, armor, -7, -11, 8, -10, 14, 6, 7, 11, -11, 9, -14, 1);
+    if (heavy) {
+      shape(ctx, "#555866", -18, -4, -12, -9, -6, -3, -9, 4, -17, 3);
+      shape(ctx, "#515460", -6, 1, 7, 1, 9, 7, -7, 7);
+      oval(ctx, -13, -2, 1.5, 1.5, "#e1b595");
+    } else if (ninja) {
+      const rush = e.stage === "rush";
+      shape(ctx, "#a575d3", -6, -5, -13, -7, rush ? -31 : -23, -2, -13, 0, -6, -2);
+      shape(ctx, "#ddc1fb", 7, 7, 11, 4, rush ? 29 : 22, rush ? 1 : -8, 19, 3, 11, 9);
+    } else if (e.type === "archer") {
       ctx.strokeStyle = "#e3a870";
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -873,22 +1062,34 @@
       shape(ctx, "#e1aea0", 8, 7, 12, 3, swing ? 28 : 20, swing ? 0 : -10, 20, 2, 11, 9);
     }
     oval(ctx, 0, -9, boss ? 13 : 10, boss ? 10 : 8, mask);
-    if (e.type === "archer") {
+    if (ninja) {
+      shape(ctx, "#2b1d40", -10, -15, -4, -19, 6, -17, 10, -12, 6, -12, -9, -10);
+      shape(ctx, "#2b1d40", -9, -7, 8, -8, 8, -4, 2, 0, -6, -2);
+    } else if (e.type === "archer") {
       shape(ctx, "#f3cf9d", -10, -13, -4, -18, 7, -16, 12, -10, 8, -2, -4, -4);
     } else {
-      shape(ctx, "#e4bd91", -10, -12, -12, boss ? -27 : -21, -4, -17, -5, -12);
-      shape(ctx, "#e4bd91", 5, -14, 12, boss ? -27 : -21, 11, -11);
+      const horn = e.elite ? "#ffd15a" : "#e4bd91";
+      const tip = boss ? -27 : e.elite ? -25 : -21;
+      if (e.elite) {
+        oval(ctx, 0, -19, 19, 9, "#ffbb3647");
+        oval(ctx, 0, -23, 16, 4, "#ffd35750");
+      }
+      shape(ctx, horn, -10, -12, -12, tip, -4, -17, -5, -12);
+      shape(ctx, horn, 5, -14, 12, tip, 11, -11);
     }
     shape(ctx, "#331b2b", -7, -12, -1, -10, -1, -8, -6, -8);
     shape(ctx, "#331b2b", 2, -10, 8, -12, 7, -8, 2, -8);
-    oval(ctx, -3, -9, 1.1, 1.1, "#ffe5a2");
-    oval(ctx, 5, -9, 1.1, 1.1, "#ffe5a2");
+    const eyes = ninja ? "#ede0ff" : "#ffe5a2";
+    oval(ctx, -3, -9, 1.1, 1.1, eyes);
+    oval(ctx, 5, -9, 1.1, 1.1, eyes);
     shape(ctx, "#462131", -4, -5, 6, -5, 3, -2, -2, -2);
     if (boss) {
       shape(ctx, "#c08753", -13, -15, -5, -20, 0, -24, 5, -20, 13, -15, 4, -16, 0, -19, -5, -16);
       ctx.fillStyle = "#dd9a5b";
       ctx.fillRect(-10, 3, 20, 2);
     }
+    ctx.restore();
+    if (heavy && !shieldBehind) ironShield(ctx, e);
     ctx.restore();
     for (let i = 0; i < e.marks; i++) oval(ctx, e.x + (i - 1) * 5, e.y - e.r - 13, 1.8, 1.8, "#ffc589");
   }
@@ -926,25 +1127,35 @@
       zone.hostile ? "#fb4e55" : "#ba72ef");
     for (const e of g.enemies) {
       if (e.hp <= 0) continue;
-      if (e.stage === "fuse") warningRing(ctx, e.x, e.y, 85, 1 - e.wind / .85, "#f64545");
-      else if (e.stage === "wind") warningRing(ctx, e.x, e.y, 34, 1 - e.wind / .25, "#ee555a");
-      else if (e.stage === "aim" && e.type === "archer") {
+      if (e.stage === "fuse") warningRing(ctx, e.x, e.y, 85, 1 - e.wind / e.windTotal, "#f64545");
+      else if (e.stage === "wind") warningRing(ctx, e.x, e.y, 34, 1 - e.wind / e.windTotal, "#ee555a");
+      else if (e.stage === "ninja_wind") {
+        const dx = Math.cos(e.aim) * ninjaReach;
+        const dy = Math.sin(e.aim) * ninjaReach;
+        const hit = A.trace(e.x, e.y, e.x + dx, e.y + dy, e.r - 2);
+        ctx.strokeStyle = e.wind < .2 ? "#f1c2ff" : "#b06aff";
+        ctx.lineWidth = 2 + 3 * (1 - e.wind / e.windTotal);
+        ctx.beginPath();
+        ctx.moveTo(e.x, e.y);
+        ctx.lineTo(e.x + dx * hit, e.y + dy * hit);
+        ctx.stroke();
+      } else if (e.stage === "aim" && e.type === "archer") {
         const p = g.player;
         const hit = A.trace(e.x, e.y, p.x, p.y);
         ctx.strokeStyle = e.wind < .25 ? "#ff7778" : "#e347579e";
-        ctx.lineWidth = 1 + (1 - e.wind) * 1.2;
+        ctx.lineWidth = 1 + (1 - e.wind / e.windTotal) * 1.2;
         ctx.beginPath();
         ctx.moveTo(e.x, e.y);
         ctx.lineTo(e.x + (p.x - e.x) * hit, e.y + (p.y - e.y) * hit);
         ctx.stroke();
       } else if (e.stage === "aim") {
-        warningRing(ctx, e.x, e.y, 27, 1 - e.wind / .62, "#bf65df");
+        warningRing(ctx, e.x, e.y, 27, 1 - e.wind / e.windTotal, "#bf65df");
       } else if (e.type === "boss" && e.stage === "casting") {
-        warningRing(ctx, e.x, e.y, 48, 1 - e.wind / (e.combo === 2 ? .82 : .48), "#fe5d51");
+        warningRing(ctx, e.x, e.y, 48, 1 - e.wind / e.windTotal, "#fe5d51");
         if (e.combo === 2) {
           const dx = Math.cos(e.aim) * 228;
           const dy = Math.sin(e.aim) * 228;
-          const hit = A.trace(e.x, e.y, e.x + dx, e.y + dy, e.r - 3);
+          const hit = A.trace(e.x, e.y, e.x + dx, e.y + dy, e.r - 2);
           ctx.strokeStyle = "#fa424759";
           ctx.lineWidth = 36;
           ctx.beginPath();
@@ -1024,6 +1235,11 @@
           ctx.stroke();
         }
         oval(ctx, 0, 0, r, r * .26, fx.color);
+      } else if (fx.type === "ricochet") {
+        ctx.rotate(fx.direction);
+        for (let i = -1; i <= 1; i++) {
+          oval(ctx, r * t, i * (3 + r * t * .55), 5, 1.4, fx.color, i * .61);
+        }
       } else {
         for (let i = 0; i < 8; i++) {
           const dir = i * TAU / 8 + fx.x * .024;

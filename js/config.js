@@ -4,10 +4,14 @@ window.Katana = window.Katana || {};
   const K = window.Katana;
   K.view = { w: 960, h: 540 };
   K.playerRules = {
-    health: 4, shields: 2, speed: 225, invulnerability: .8,
-    shieldDelay: 4, shieldInterval: 2.5, reload: 1.1,
+    speed: 225, invulnerability: .8,
+    shieldDelay: 6, shieldInterval: 2.5, reload: 1.1,
     dashCooldown: 1.8, dashDuration: .24, dashSpeed: 680, dashInvulnerability: .34,
     dashStep: 8, dashDamage: 26, parryDamage: 48, hitStop: .045
+  };
+  K.difficulties = {
+    ronin: { name: "浪人", health: 4, shields: 2, enemyHp: 1, enemySpeed: 1, tempo: 1 },
+    shura: { name: "修罗", health: 3, shields: 1, enemyHp: 1.25, enemySpeed: 1.12, tempo: 1.18 }
   };
   K.weapons = {
     kunai: { name: "🗡 苦无", info: "10 发 · 高速精准投射", clip: 10, interval: .145, speed: 760, damage: 17, radius: 3, range: 510, color: "#f4dfac" },
@@ -15,19 +19,41 @@ window.Katana = window.Katana || {};
     fan: { name: "🪭 铁扇", info: "4 发 · 五针扇形齐射", clip: 4, interval: .33, speed: 795, damage: 13, radius: 2, range: 350, color: "#fac8bb" }
   };
   K.enemies = {
-    ronin: { hp: 44, speed: 107, r: 13, color: "#c45555" },
-    archer: { hp: 46, speed: 90, r: 12, color: "#d39362" },
-    oni_bomb: { hp: 60, speed: 125, r: 15, color: "#df4e41" },
-    mage: { hp: 62, speed: 80, r: 14, color: "#a578c4" },
-    boss: { hp: 920, speed: 95, r: 31, color: "#e34f45" }
+    ronin: { hp: 57, speed: 128, r: 13, color: "#c45555" },
+    archer: { hp: 60, speed: 108, r: 12, color: "#d39362" },
+    oni_bomb: { hp: 78, speed: 150, r: 15, color: "#df4e41" },
+    mage: { hp: 81, speed: 96, r: 14, color: "#a578c4" },
+    shield_oni: { hp: 112, speed: 92, r: 19, color: "#805764" },
+    shadow_ninja: { hp: 39, speed: 191, r: 12, color: "#9373d7" },
+    boss: { hp: 1850, speed: 95, r: 31, color: "#e34f45" }
   };
   K.waves = [
-    { ronin: 8, archer: 2 },
-    { ronin: 7, archer: 3, oni_bomb: 2 },
-    { ronin: 7, archer: 3, oni_bomb: 2, mage: 2 },
-    { ronin: 7, archer: 3, oni_bomb: 3, mage: 3 },
-    { ronin: 7, archer: 4, oni_bomb: 3, mage: 4 },
-    { ronin: 4, archer: 2, oni_bomb: 2, mage: 2, boss: 1 }
+    [
+      { ronin: 7, archer: 1 },
+      { ronin: 6, archer: 2 },
+      { ronin: 5, archer: 3 }
+    ],
+    [
+      { ronin: 6, archer: 2, shield_oni: 1 },
+      { ronin: 5, archer: 2, oni_bomb: 2, shield_oni: 1 },
+      { ronin: 4, archer: 3, oni_bomb: 2, shield_oni: 2 }
+    ],
+    [
+      { ronin: 5, archer: 2, oni_bomb: 1, mage: 1, shield_oni: 1, shadow_ninja: 1 },
+      { ronin: 4, archer: 2, oni_bomb: 2, mage: 1, shield_oni: 1, shadow_ninja: 1 },
+      { ronin: 3, archer: 2, oni_bomb: 2, mage: 2, shield_oni: 1, shadow_ninja: 1, elite: 1 }
+    ],
+    [
+      { ronin: 4, archer: 3, oni_bomb: 2, mage: 1, shield_oni: 1, shadow_ninja: 1 },
+      { ronin: 4, archer: 2, oni_bomb: 2, mage: 2, shield_oni: 1, shadow_ninja: 2 },
+      { ronin: 3, archer: 3, oni_bomb: 2, mage: 2, shield_oni: 2, shadow_ninja: 1 }
+    ],
+    [
+      { ronin: 4, archer: 3, oni_bomb: 2, mage: 2, shield_oni: 1, shadow_ninja: 2 },
+      { ronin: 4, archer: 3, oni_bomb: 2, mage: 2, shield_oni: 2, shadow_ninja: 2 },
+      { ronin: 2, archer: 3, oni_bomb: 2, mage: 2, shield_oni: 2, shadow_ninja: 2, elite: 2 }
+    ],
+    [{ ronin: 2, archer: 1, shield_oni: 1, boss: 1 }]
   ];
   K.blessings = {
     flame_dash: { name: "🔥 烈焰一闪", info: "滑铲留下燃烧火道" },
@@ -38,6 +64,8 @@ window.Katana = window.Katana || {};
     frost_blade: { name: "❄ 寒霜斩", info: "一闪和弹反冻结附近敌人 1.4 秒" },
     parry_shield: { name: "🛡 见切护体", info: "成功弹反立即补一格盾" },
     overcharge_clip: { name: "💥 瞬装秘术", info: "弹匣容量翻倍，射速提升 25%" },
+    blood_edge: { name: "🩸 嗜血刀意", info: "每连续击杀 6 名妖魔补一格盾，受击清空连杀" },
+    chain_blast: { name: "💣 连锁爆破", info: "击杀有 45% 概率引发 82px 爆裂，造成 42 伤害并击退" },
     rice: { name: "🍙 饭团休整", info: "立即恢复一格生命" }
   };
   K.dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
