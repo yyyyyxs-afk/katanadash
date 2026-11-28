@@ -40,6 +40,20 @@ window.Katana = window.Katana || {};
   const sounds = {
     dash(t) { brush(t, 5200, .18, .28); tone(t, 780, 170, .19, .12, "triangle"); },
     parry(t) { tone(t, 2210, 1710, .22, .2, "triangle"); tone(t, 3640, 2920, .14, .13); },
+    intentMax(t) {
+      brush(t, 7200, .075, .11);
+      tone(t, 1710, 2680, .16, .13, "triangle");
+      tone(t + .055, 3210, 3160, .32, .1);
+      tone(t + .09, 4790, 4630, .21, .065);
+    },
+    ultimate(t) {
+      tone(t, 154, 32, .37, .38, "triangle");
+      brush(t, 1000, .35, .28);
+      brush(t + .025, 6500, .32, .31);
+      tone(t + .035, 1220, 210, .24, .13, "triangle");
+      tone(t + .19, 2380, 2080, .19, .115, "triangle");
+      tone(t + .24, 3590, 3350, .22, .055);
+    },
     clang(t) { brush(t, 6300, .065, .15); tone(t, 2490, 1840, .13, .12, "triangle"); },
     kunai(t) { tone(t, 740, 310, .075, .09, "triangle"); },
     slash(t) { brush(t, 3300, .18, .17); tone(t, 470, 145, .15, .09); },

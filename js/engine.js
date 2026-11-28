@@ -20,7 +20,9 @@
         x: 0, y: 0, r: 13, face: 0, hp: this.rules.health, shield: this.rules.shields, inv: 0,
         shieldTimer: 0, ammo: K.weapons[weapon].clip, reload: 0, fire: 0,
         charges: 1, recharge: 0, dash: 0, dx: 1, dy: 0, burst: false,
-        stride: 0, moving: false, trailTimer: 0, struck: new Set()
+        stride: 0, moving: false, trailTimer: 0, struck: new Set(),
+        dashBuffer: 0, ultimateDash: false, aim: 0, attackAnim: 0, handFlip: 1,
+        scarf: Array.from({ length: 5 }, (_, i) => ({ x: -8 * (i + 1), y: -5 }))
       };
       this.camera = { x: -K.view.w / 2, y: -K.view.h / 2 };
       this.blessings = new Set();
@@ -34,6 +36,9 @@
       this.killStreak = 0;
       this.chainBursts = [];
       this.parries = 0;
+      this.intent = 0;
+      this.intentIdle = 0;
+      this.lockedTarget = null;
       this.time = 0;
       this.wave = 0;
       this.shake = 0;
@@ -58,6 +63,10 @@
       this.spawns = [];
       this.boss = null;
       this.player.dash = 0;
+      this.player.dashBuffer = 0;
+      this.player.ultimateDash = false;
+      this.player.attackAnim = 0;
+      this.lockedTarget = null;
       this.stop = 0;
       this.round = 0;
       this.rounds = K.waves[this.wave - 1];
@@ -138,6 +147,13 @@
       p.recharge = p.charges < this.maxCharges ? R.dashCooldown : 0;
     }
 
+    bufferedDash(input) {
+      const p = this.player;
+      if (p.dashBuffer <= 0 || p.dash > 0 || !p.charges) return false;
+      this.dash(input.x, input.y);
+      return p.ultimateDash;
+    }
+
     dash(mx, my) {
       const p = this.player;
       if (this.phase !== "battle" || p.dash > 0 || p.charges === 0) return;
@@ -146,6 +162,7 @@
       p.dx = Math.cos(p.face);
       p.dy = Math.sin(p.face);
       p.dash = R.dashDuration;
+      p.dashBuffer = 0;
       p.charges--;
       if (!p.recharge) p.recharge = R.dashCooldown;
       p.inv = Math.max(p.inv, R.dashInvulnerability);
@@ -155,17 +172,60 @@
       p.burst = this.blessings.has("sakura_burst");
       this.refill();
       this.freeze(p, 100);
-      this.effect("arc", p.x, p.y, .32, 57, "#fff1e1", p.face);
-      K.audio.play("dash");
+      p.ultimateDash = this.intent >= 100;
+      if (p.ultimateDash) {
+        this.intent = 0;
+        this.intentIdle = 0;
+        this.ultimateSlash();
+      } else {
+        this.effect("arc", p.x, p.y, .32, 57, "#fff1e1", p.face);
+        K.audio.play("dash");
+      }
+    }
+
+    gainIntent(amount) {
+      const previous = this.intent;
+      this.intent = Math.min(100, previous + amount);
+      this.intentIdle = 0;
+      if (previous < 100 && this.intent === 100) {
+        const p = this.player;
+        this.effect("text", p.x, p.y - 47, .86, 0, "#ffd68b", 0, "剑意 · 极");
+        K.audio.play("intentMax");
+      }
+    }
+
+    ultimateSlash() {
+      const p = this.player;
+      const radius = 165;
+      for (const shot of this.shots) {
+        if (!shot.live || !shot.hostile || K.dist(p, shot) > radius) continue;
+        shot.live = false;
+        this.effect("ring", shot.x, shot.y, .29, 19, "#f45e48");
+        this.effect("ring", shot.x, shot.y, .22, 12, "#ffdb8c");
+      }
+      for (const e of this.enemies) {
+        if (e.hp <= 0 || K.dist(p, e) > radius) continue;
+        if (e.type === "shield_oni") {
+          e.stage = "idle";
+          e.stun = Math.max(e.stun, 1.2);
+          this.effect("spark", e.x, e.y, .37, e.r + 24, "#ffc57e");
+        }
+        this.damage(e, 95, p, 210, "ultimate");
+      }
+      this.stop = .075;
+      this.shake = Math.max(this.shake, 14);
+      this.effect("ultimate", p.x, p.y, .46, radius, "#ffe6a3", p.face);
+      this.effect("ring", p.x, p.y, .51, radius, "#ffb760");
+      this.effect("text", p.x, p.y - 42, .74, 0, "#ffe6a3", 0, "✦ 真·一闪 ✦");
+      K.audio.play("ultimate");
     }
 
     target(from, predicate, includeProps = false) {
       let closest = null;
       let distance = Infinity;
       const consider = body => {
-        if (!predicate(body)) return;
         const d = K.dist(from, body);
-        if (d < distance) {
+        if (d < distance && predicate(body, d)) {
           distance = d;
           closest = body;
         }
@@ -180,19 +240,26 @@
       return closest;
     }
 
-    shoot() {
+    lockTarget() {
       const p = this.player;
       const w = K.weapons[this.weapon];
       const camera = this.camera;
-      const visible = b =>
+      const visible = (b, distance) =>
+        distance <= w.range &&
         b.x >= camera.x && b.x <= camera.x + K.view.w &&
         b.y >= camera.y && b.y <= camera.y + K.view.h &&
-        K.dist(p, b) <= w.range &&
         A.trace(p.x, p.y, b.x, b.y) === 1;
-      const target = this.target(p, b => b.type !== "lamp" && visible(b), true) ||
-        this.target(p, b => b.type === "lamp" && visible(b), true);
-      if (!target) return;
-      const aim = angle(p, target);
+      this.lockedTarget = this.target(p, (b, d) => b.type !== "lamp" && visible(b, d), true) ||
+        this.target(p, (b, d) => b.type === "lamp" && visible(b, d), true);
+    }
+
+    shoot() {
+      const p = this.player;
+      const w = K.weapons[this.weapon];
+      const aim = angle(p, this.lockedTarget);
+      p.aim = aim;
+      p.attackAnim = 1;
+      p.handFlip *= -1;
       if (!p.dash && !p.moving) p.face = aim;
       const needles = this.weapon === "fan" ? [-.24, -.12, 0, .12, .24] : [0];
       const splits = p.burst ? [-.31, 0, .31] : [0];
@@ -235,6 +302,7 @@
       this.projectile(shot, direction, 1000, R.parryDamage, 6, 1.15, "parry", "#ffe185", false);
       this.shots[this.shots.length - 1].target = target;
       this.parries++;
+      this.gainIntent(26);
       this.recoverDash();
       this.stop = R.hitStop;
       this.shake = Math.max(this.shake, 5);
@@ -304,7 +372,8 @@
         if (p.reload <= 0) this.refill();
       }
       p.fire = Math.max(0, p.fire - dt);
-      if (input.dash) this.dash(input.x, input.y);
+      p.attackAnim = Math.max(0, p.attackAnim - dt / K.weapons[this.weapon].swing);
+      if (this.bufferedDash(input)) return true;
       p.moving = Boolean(input.x || input.y);
       if (p.dash > 0) {
         const elapsed = Math.min(p.dash, dt);
@@ -317,16 +386,46 @@
         p.trailTimer -= elapsed;
         if (p.trailTimer <= 0) {
           this.effect("ink", p.x, p.y, .23, 26, "#120d16", p.face);
-          this.effect("arc", p.x + p.dx * 13, p.y + p.dy * 13, .18, 42, "#ffe3e0", p.face);
+          this.effect("arc", p.x + p.dx * 13, p.y + p.dy * 13, .18, 42, p.ultimateDash ? "#ffc36d" : "#ffe3e0", p.face);
           if (this.blessings.has("flame_dash")) this.flames.push({ x: p.x, y: p.y, life: 1.35 });
           p.trailTimer = .038;
+        }
+        if (!p.dash) {
+          if (p.ultimateDash) {
+            p.ultimateDash = false;
+            this.ultimateSlash();
+            return true;
+          }
+          if (this.bufferedDash(input)) return true;
         }
       } else if (p.moving) {
         p.face = Math.atan2(input.y, input.x);
         p.stride += dt * 14;
         A.move(p, input.x * R.speed * dt, input.y * R.speed * dt);
       }
-      if (this.phase === "battle" && !p.fire && !p.reload) this.shoot();
+      this.updateScarf(dt);
+      this.lockTarget();
+      if (this.lockedTarget && !p.fire && !p.reload) this.shoot();
+      return false;
+    }
+
+    updateScarf(dt) {
+      const p = this.player;
+      const angle = p.face;
+      const spacing = p.dash ? 10 : p.moving ? 7.5 : 5.5;
+      const backX = Math.cos(angle);
+      const backY = Math.sin(angle);
+      let x = p.x - backX * 4;
+      let y = p.y - 6 - backY * 4;
+      const follow = 1 - Math.exp(-32 * dt);
+      for (let i = 0; i < p.scarf.length; i++) {
+        const node = p.scarf[i];
+        const wave = Math.sin(this.time * (p.dash ? 22 : 12) - i * .88) * (1 + i * .62);
+        node.x += (x - backX * spacing - backY * wave - node.x) * follow;
+        node.y += (y - backY * spacing + backX * wave - node.y) * follow;
+        x = node.x;
+        y = node.y;
+      }
     }
 
     hurt() {
@@ -336,6 +435,7 @@
       else p.hp--;
       p.inv = R.invulnerability;
       p.shieldTimer = 0;
+      this.intent = Math.max(0, this.intent - 25);
       this.killStreak = 0;
       this.flash = .38;
       this.shake = 12;
@@ -345,11 +445,12 @@
     }
 
     backstab(e, amount) {
+      this.gainIntent(12);
       this.effect("text", e.x, e.y - e.r - 12, .68, 0, "#ffd398", 0, "背刺!");
       return amount * 1.6;
     }
 
-    damage(e, amount, origin, force = 0, playerKill = true) {
+    damage(e, amount, origin, force = 0, source = "player") {
       if (this.phase !== "battle" || e.hp <= 0) return;
       e.hp = Math.max(0, e.hp - amount);
       e.hitFlash = .19;
@@ -365,7 +466,8 @@
         return;
       }
       this.effect("ring", e.x, e.y, .3, e.r + 17, "#ce6256");
-      if (!playerKill) return;
+      if (source === "enemy") return;
+      if (source !== "ultimate") this.gainIntent(9 + (source === "prop" ? 8 : 0));
       if (this.blessings.has("blood_edge") && ++this.killStreak >= 6) {
         this.killStreak = 0;
         const p = this.player;
@@ -385,17 +487,19 @@
       this.effect("ring", origin.x, origin.y, .47, radius, color);
       this.effect("spark", origin.x, origin.y, .51, radius, color);
       this.shake = Math.max(this.shake, radius * .09);
+      const isProp = origin.type === "barrel" || origin.type === "cart";
+      const source = hitsPlayer ? "enemy" : isProp ? "prop" : "player";
       for (const e of this.enemies) {
         if (e === origin || e.hp <= 0 || K.dist(origin, e) > radius + e.r) continue;
         if (e.type === "shield_oni") e.stun = Math.max(e.stun, 1.2);
-        this.damage(e, damage, origin, force, !hitsPlayer);
+        this.damage(e, damage, origin, force, source);
       }
       if (hitsPlayer && K.dist(origin, this.player) <= radius + this.player.r) this.hurt();
       K.audio.play("blast");
     }
 
-    lightning(target, delay = .12) {
-      this.zones.push({ x: target.x, y: target.y, radius: 35, timer: delay, total: delay, hostile: false });
+    lightning(target, delay = .12, source = "player") {
+      this.zones.push({ x: target.x, y: target.y, radius: 35, timer: delay, total: delay, hostile: false, source });
     }
 
     activate(prop, dash = false, damage = 0) {
@@ -420,7 +524,7 @@
         clustered.sort((a, b) => b.density - a.density || K.dist(prop, a.e) - K.dist(prop, b.e));
         for (let i = 0; i < 5; i++) {
           const point = clustered.length ? clustered[i % clustered.length].e : prop;
-          this.lightning(point, .15 + i * .105);
+          this.lightning(point, .15 + i * .105, "prop");
         }
       }
     }
@@ -441,7 +545,7 @@
           if (K.segmentDistance(p.x, p.y, x, y, e.x, e.y) > p.r + e.r) continue;
           p.hit.add(e);
           if (e.type === "shield_oni") e.stun = Math.max(e.stun, 1.2);
-          this.damage(e, 65, p, 450);
+          this.damage(e, 65, p, 450, "prop");
         }
         p.x = x;
         p.y = y;
@@ -465,7 +569,7 @@
         } else {
           for (const e of this.enemies) {
             if (e.hp <= 0 || K.dist(zone, e) > zone.radius + e.r) continue;
-            this.damage(e, 60, zone, 70);
+            this.damage(e, 60, zone, 70, zone.source);
             e.stun = Math.max(e.stun, 1.2);
           }
         }
@@ -849,7 +953,11 @@
 
     update(dt, input) {
       if (this.phase !== "battle") return;
+      const p = this.player;
+      p.dashBuffer = input.dash ? .12 : Math.max(0, p.dashBuffer - dt);
       this.time += dt;
+      this.intentIdle += dt;
+      if (this.intent < 100) this.intent = Math.max(0, this.intent - Math.min(dt, Math.max(0, this.intentIdle - 4)) * 4);
       this.shake = Math.max(0, this.shake - dt * 44);
       this.flash = Math.max(0, this.flash - dt);
       for (const fx of this.fx) fx.life -= dt;
@@ -858,13 +966,10 @@
         const frozen = Math.min(this.stop, dt);
         this.stop -= frozen;
         dt -= frozen;
-        if (!dt) {
-          if (input.dash) this.dash(input.x, input.y);
-          return;
-        }
+        if (!dt) return;
       }
       this.spawn(dt);
-      this.updatePlayer(dt, input);
+      if (this.updatePlayer(dt, input)) return;
       if (this.phase !== "battle") return;
       this.updateProps(dt);
       this.updateZones(dt);
@@ -873,16 +978,15 @@
       for (const enemy of this.chainBursts) this.blast(enemy, 82, 42, 245, "#ee5247");
       this.chainBursts.length = 0;
       this.enemies = this.enemies.filter(e => e.hp > 0);
-      if (this.phase === "battle" && this.boss && !this.boss.hp) {
+      if (this.phase === "battle" && !p.ultimateDash && this.boss && !this.boss.hp) {
         this.finish("win");
         return;
       }
       for (const f of this.flames) f.life -= dt;
       this.flames = this.flames.filter(f => f.life > 0);
-      const p = this.player;
       this.camera.x += (K.clamp(p.x - K.view.w / 2, -A.halfW - 10, A.halfW + 10 - K.view.w) - this.camera.x) * Math.min(1, dt * 10);
       this.camera.y += (K.clamp(p.y - K.view.h / 2, -A.halfH - 10, A.halfH + 10 - K.view.h) - this.camera.y) * Math.min(1, dt * 10);
-      if (this.phase === "battle" && !this.spawns.length) {
+      if (this.phase === "battle" && !p.ultimateDash && !this.spawns.length) {
         if (this.round < this.rounds.length && this.enemies.length <= 3) {
           const prop = A.reinforce(this.props, p, this.round === 2);
           if (prop) this.effect("ring", prop.x, prop.y, .45, 39, "#ffd186");
@@ -920,42 +1024,184 @@
     ctx.fill();
   }
 
-  function samurai(ctx, p, capacity, time) {
+  function kunai(ctx, color) {
+    oval(ctx, -6, 0, 3.1, 2.6, "#102026");
+    oval(ctx, -6, 0, 1.55, 1.4, "#86b8b2");
+    shape(ctx, "#192a36", -5, -1.6, 1, -1.6, 4, -4.1, 13, 0, 4, 4.1, 1, 1.6, -5, 1.6);
+    shape(ctx, color, 2, 0, 5, -3, 13, 0, 5, 2.7);
+    shape(ctx, "#648f95", 2, 0, 13, 0, 5, 2.7);
+  }
+
+  function heldWeapon(ctx, p, weapon) {
+    const progress = p.attackAnim;
+    const impact = Math.sin(progress * Math.PI * .65);
+    ctx.save();
+    ctx.rotate(progress ? p.aim : p.face);
+    if (weapon === "kunai") {
+      for (const side of [-1, 1]) {
+        const flick = side === p.handFlip ? impact : 0;
+        ctx.save();
+        ctx.translate(7 + 9 * flick, side * (10 - flick * 3));
+        oval(ctx, -2, 0, 6.5, 4.1, "#526c8b");
+        oval(ctx, 2, 0, 3.4, 2.5, "#edbf92");
+        ctx.rotate(side * (.26 - flick * .94) + (1 - flick) * Math.PI * .77);
+        if (flick > .12) {
+          ctx.save();
+          ctx.globalAlpha *= flick;
+          shape(ctx, "#97ebe1", 4, -1, 20, 0, 8, 1.6);
+          ctx.restore();
+        }
+        kunai(ctx, "#d1ffee");
+        ctx.restore();
+      }
+    } else if (weapon === "slash") {
+      ctx.translate(8, p.handFlip * 6);
+      ctx.rotate(p.handFlip * (progress ? 1.57 - 2.8 * progress : .64));
+      if (progress) {
+        ctx.save();
+        ctx.rotate(p.handFlip * .65);
+        ctx.globalAlpha *= impact * .72;
+        crescent(ctx, 45, "#5ac9c7", .37);
+        crescent(ctx, 42, "#e1fff1", .16);
+        ctx.restore();
+      }
+      oval(ctx, -1, 0, 5.1, 3.6, "#e6ad7d");
+      ctx.fillStyle = "#311d29";
+      ctx.fillRect(-7, -1.65, 13, 3.3);
+      oval(ctx, 5, 0, 2.25, 4.4, "#efb66b");
+      ctx.beginPath();
+      ctx.moveTo(6, -2.7);
+      ctx.quadraticCurveTo(25, -2, 44, -9);
+      ctx.quadraticCurveTo(38, 1, 7, 2.2);
+      ctx.closePath();
+      ctx.fillStyle = "#f0fff7";
+      ctx.fill();
+      ctx.strokeStyle = "#6596a3";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    } else {
+      ctx.translate(11, 4 * p.handFlip);
+      ctx.rotate(p.handFlip * (progress ? 1.36 - 2.48 * progress : .45));
+      const spread = .37 + impact * .65;
+      oval(ctx, -2, 0, 5.2, 4, "#edbc8b");
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, 23, -spread, spread);
+      ctx.closePath();
+      ctx.fillStyle = "#a62b36";
+      ctx.fill();
+      ctx.strokeStyle = "#efb373";
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.beginPath();
+      for (let i = -2; i <= 2; i++) {
+        const rib = i * spread / 3;
+        ctx.moveTo(0, 0);
+        ctx.lineTo(Math.cos(rib) * 23, Math.sin(rib) * 23);
+      }
+      ctx.stroke();
+      if (progress) {
+        ctx.globalAlpha *= impact;
+        ctx.translate(11, 0);
+        crescent(ctx, 28, "#9f3347", .29);
+        crescent(ctx, 31, "#ff9b72", .09);
+      }
+    }
+    ctx.restore();
+  }
+
+  function scarf(ctx, p) {
+    const tip = p.scarf[p.scarf.length - 1];
+    const beforeTip = p.scarf[p.scarf.length - 2];
+    ctx.save();
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(0, -6);
+    for (let i = 0; i < p.scarf.length - 1; i++) {
+      const a = p.scarf[i];
+      const b = p.scarf[i + 1];
+      ctx.quadraticCurveTo(a.x - p.x, a.y - p.y, (a.x + b.x) / 2 - p.x, (a.y + b.y) / 2 - p.y);
+    }
+    ctx.lineWidth = 7.2;
+    ctx.strokeStyle = "#311521";
+    ctx.stroke();
+    ctx.lineWidth = 4.8;
+    ctx.strokeStyle = "#d3444c";
+    ctx.stroke();
+    const dx = tip.x - beforeTip.x;
+    const dy = tip.y - beforeTip.y;
+    const x = (tip.x + beforeTip.x) / 2 - p.x;
+    const y = (tip.y + beforeTip.y) / 2 - p.y;
+    const dir = Math.atan2(dy, dx);
+    ctx.translate(x, y);
+    ctx.rotate(dir);
+    shape(ctx, "#e25351", -2, -2.4, Math.hypot(dx, dy) * .62, .6, -2, 2.4);
+    ctx.restore();
+  }
+
+  function samurai(ctx, p, game, time) {
     ctx.save();
     ctx.translate(p.x, p.y);
+    const charged = p.charges === game.maxCharges;
+    const ready = game.intent === 100 || p.ultimateDash;
+    ctx.save();
+    ctx.translate(0, 9);
+    ctx.scale(1, .57);
+    const halo = ctx.createRadialGradient(0, 0, 9, 0, 0, 31);
+    halo.addColorStop(0, ready ? "#ed594766" : charged ? "#ffd18152" : "#a2cfeb44");
+    halo.addColorStop(1, "#232d4300");
+    oval(ctx, 0, 0, 31, 31, halo);
+    if (ready) {
+      for (let i = 0; i < 2; i++) {
+        const turn = time * (i ? -3.5 : 2.7) + i;
+        ctx.strokeStyle = i ? "#ed5948" : "#ffd281";
+        ctx.lineWidth = i ? 1.6 : 2.1;
+        for (let side = 0; side < 2; side++) {
+          const a = turn + side * Math.PI;
+          ctx.beginPath();
+          ctx.arc(0, 0, i ? 30 : 24, a, a + 1.9);
+          ctx.stroke();
+        }
+      }
+    }
+    ctx.restore();
     oval(ctx, 0, 8, 18, 8, "#07080dc9");
     ctx.save();
     if (p.inv > 0 && !p.dash) ctx.globalAlpha = .62 + .38 * Math.abs(Math.cos(time * 26));
+    scarf(ctx, p);
+    if (game.weapon === "slash") {
+      ctx.save();
+      ctx.translate(0, 6);
+      ctx.rotate(p.face - .26);
+      shape(ctx, "#af8752", -30, -2, 9, -2.7, 12, 0, 9, 2.7, -29, 3.8, -33, 1.8);
+      shape(ctx, "#171724", -29, -.8, 7, -1.4, 7, 1.4, -29, 2.4);
+      ctx.restore();
+    }
     const flip = Math.cos(p.face) < -.13 ? -1 : 1;
     const step = p.moving && !p.dash ? Math.sin(p.stride) * 2.6 : 0;
+    ctx.save();
     ctx.scale(flip, 1);
     if (p.dash) ctx.rotate(.21);
     oval(ctx, -6, 9 + step, 4.3, 6, "#1c2330", .2);
     oval(ctx, 6, 9 - step, 4.3, 6, "#1c2330", -.2);
-    shape(ctx, "#333748", -8, -8, 7, -8, 13, 8, 3, 11, -11, 8, -14, 2);
-    shape(ctx, "#565363", -8, -7, 0, 2, 5, -8, 8, -6, 3, 6, -1, 7, -11, -4);
-    ctx.fillStyle = "#d0a06e";
-    ctx.fillRect(-8, 3, 15, 2);
-    ctx.strokeStyle = "#997f74";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(5, 7);
-    ctx.lineTo(16, 0);
-    ctx.stroke();
-    const sway = Math.sin(time * (p.moving ? 15 : 7)) * (p.moving ? 5 : 2.5);
-    ctx.fillStyle = "#b32c3c";
-    ctx.beginPath();
-    ctx.moveTo(-3, -8);
-    ctx.bezierCurveTo(-15, -7, -19, -13 + sway, -26 - (p.dash ? 22 : p.moving ? 7 : 0), -5 + sway);
-    ctx.quadraticCurveTo(-20, -1 + sway, -12, -2);
-    ctx.lineTo(3, -5);
-    ctx.fill();
+    shape(ctx, "#91adc9", -8, -10, 8, -10, 15, 7, 7, 12, -11, 9, -15, 0);
+    shape(ctx, "#263b59", -7, -9, 7, -8, 13, 7, 6, 10, -11, 7, -13, 0);
+    shape(ctx, "#527599", -10, -6, -5, -8, 1, 1, 6, -8, 9, -4, 4, 5, -2, 6);
+    shape(ctx, "#1a273e", -12, 3, -4, 4, -7, 8, -11, 7);
+    shape(ctx, "#b63340", -9, 3, 8, 2, 10, 5, -8, 7);
+    shape(ctx, "#f3b865", -8, 3, 8, 2, 8, 3, -8, 4);
+    shape(ctx, "#ffd68e", 1, 3, 4, 4.5, 1.5, 6, -1, 4.5);
+    ctx.restore();
+    heldWeapon(ctx, p, game.weapon);
+    ctx.scale(flip, 1);
+    if (p.dash) ctx.rotate(.21);
     oval(ctx, 0, -11, 10, 8, "#deb081");
     ctx.fillStyle = "#e2464b";
     ctx.fillRect(-8, -8, 17, 3);
-    oval(ctx, 0, -15.5, 17, 5.6, "#5f3d2d");
-    shape(ctx, "#ba8f55", -16, -16, -5, -28, 1, -30, 15, -17, 16, -15, -3, -13);
-    shape(ctx, "#e0b777", -14, -17, 0, -29, -1, -18, -7, -15);
+    oval(ctx, 0, -15.5, 18, 6.2, "#201c2b");
+    shape(ctx, "#eed29c", -17, -16, -5, -29, 1, -31, 16, -18, 17, -15, -3, -13);
+    shape(ctx, "#bc8753", -16, -16, 0, -30, 2, -29, 15, -16, -3, -14);
+    shape(ctx, "#f5d69a", -14, -17, 0, -29, -1, -18, -7, -15);
     ctx.strokeStyle = "#6f4c36";
     ctx.lineWidth = .8;
     for (let i = -12; i <= 12; i += 4) {
@@ -973,6 +1219,7 @@
     oval(ctx, -3.5 + eyeOffset, -11, 1.35, eyeHeight, "#1a1421");
     oval(ctx, 3.5 + eyeOffset, -11, 1.35, eyeHeight, "#1a1421");
     ctx.restore();
+    const capacity = game.capacity;
     const gap = capacity > 12 ? 3.8 : 5;
     for (let i = 0; i < capacity; i++) {
       oval(ctx, (i - (capacity - 1) / 2) * gap, 20, 1.45, 1.45, i < p.ammo ? "#ffdc8e" : "#57505a");
@@ -1173,18 +1420,53 @@
       ctx.save();
       ctx.translate(s.x, s.y);
       ctx.rotate(Math.atan2(s.vy, s.vx));
-      if (s.type === "slash" || s.type === "moon") {
-        crescent(ctx, s.type === "slash" ? 23 : 13, s.color);
+      if (s.type === "slash") {
+        crescent(ctx, 25, "#172a37", .48);
+        crescent(ctx, 24, "#58a6ad", .36);
+        ctx.translate(1.7, 0);
+        crescent(ctx, 23, s.color, .22);
+      } else if (s.type === "kunai") {
+        shape(ctx, "#66c4cc88", -27, 0, 4, -2.4, 11, 0, 4, 2.4);
+        kunai(ctx, s.color);
+      } else if (s.type === "fan") {
+        shape(ctx, "#ae334b", -21, 0, 3, -2.2, 12, 0, 3, 2.2);
+        shape(ctx, "#ffd39b", -9, .25, 4, -1.1, 12, 0, 4, 1.1);
+      } else if (s.type === "parry") {
+        shape(ctx, "#b8473b", -58, 0, -7, -6, 13, 0, -7, 6);
+        shape(ctx, "#ffc16c", -40, 0, -4, -3.1, 12, 0, -4, 3.1);
+        oval(ctx, 3, 0, 6.7, 3.8, "#fff6c9");
+      } else if (s.type === "moon") {
+        crescent(ctx, 13, s.color);
       } else if (s.type === "orb") {
         oval(ctx, 0, 0, 8, 6, "#b6264e");
         oval(ctx, 1, 0, 4.8, 3.6, "#ff8971");
       } else {
-        const length = s.type === "arrow" || s.type === "parry" ? 22 : 10;
-        shape(ctx, s.color, -length, -1, -2, -2, s.r + 4, 0, -2, 2);
+        shape(ctx, s.color, -22, -1, -2, -2, s.r + 4, 0, -2, 2);
         oval(ctx, 1, 0, s.r * .72, s.r * .49, s.hostile ? "#ffc0a8" : "#fff6d6");
       }
       ctx.restore();
     }
+  }
+
+  function drawLock(ctx, target, time) {
+    const radius = target.r + 13;
+    ctx.save();
+    ctx.translate(target.x, target.y);
+    ctx.rotate(time * .8);
+    for (let i = 0; i < 4; i++) {
+      ctx.rotate(Math.PI / 2);
+      ctx.beginPath();
+      ctx.moveTo(radius - 6, -6);
+      ctx.lineTo(radius, 0);
+      ctx.lineTo(radius - 6, 6);
+      ctx.strokeStyle = "#782e37";
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
+      ctx.strokeStyle = "#efbe81";
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   function effects(ctx, list) {
@@ -1204,6 +1486,15 @@
         crescent(ctx, r * (1 + t * .16), "#d83050", .44);
         ctx.translate(4, 0);
         crescent(ctx, r * .91, fx.color, .23);
+      } else if (fx.type === "ultimate") {
+        ctx.rotate(fx.direction + t * .7);
+        crescent(ctx, r * (1.08 + .18 * t), "#762239", .53);
+        ctx.translate(8, 0);
+        crescent(ctx, r * (1.03 + .16 * t), "#f25945", .38);
+        ctx.translate(6, 0);
+        crescent(ctx, r * (1 + .13 * t), fx.color, .19);
+        ctx.rotate(Math.PI);
+        crescent(ctx, r * .68, "#ff9c5e", .1);
       } else if (fx.type === "text") {
         ctx.fillStyle = fx.color;
         ctx.strokeStyle = "#211322";
@@ -1277,10 +1568,12 @@
       actors.push(game.player);
       actors.sort((a, b) => a.y - b.y);
       for (const actor of actors) {
-        if (actor === game.player) samurai(ctx, actor, game.capacity, time);
+        if (actor === game.player) samurai(ctx, actor, game, time);
         else demon(ctx, actor);
       }
       drawShots(ctx, game.shots);
+      const target = game.lockedTarget;
+      if (game.phase === "battle" && target && (target.alive ?? target.hp > 0)) drawLock(ctx, target, time);
       effects(ctx, game.fx);
     }
     ctx.restore();

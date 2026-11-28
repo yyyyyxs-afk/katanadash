@@ -4,8 +4,10 @@
   const ui = {
     game: byId("game"), arena: byId("arena"), hud: byId("hud"), health: byId("health"),
     ammo: byId("ammo"), wave: byId("wave"), boss: byId("boss"), bossFill: byId("boss-fill"),
+    magazine: byId("magazine"), ammoLabel: byId("ammo-label"), reloadTrack: byId("reload-track"), reloadFill: byId("reload-fill"),
+    intent: byId("intent"), intentRank: byId("intent-rank"), intentFill: byId("intent-fill"), blessings: byId("blessings-bar"),
     mute: byId("btn-mute"), pause: byId("btn-pause"), stick: byId("stick"),
-    dash: byId("btn-dash"), dashMask: byId("dash-mask"), dashCount: byId("dash-count"),
+    dash: byId("btn-dash"), dashTitle: byId("dash-title"), dashMask: byId("dash-mask"), dashCount: byId("dash-count"),
     announcement: byId("announcement"), overlay: byId("overlay"), eyebrow: byId("eyebrow"),
     heading: byId("heading"), description: byId("description"), choices: byId("choices"), difficulty: byId("difficulty"),
     records: byId("records"), controls: byId("controls"), rotate: byId("rotate"), closeRotate: byId("btn-rotate")
@@ -41,6 +43,8 @@
   let ammoKey = "";
   let dashKey = "";
   let waveKey = "";
+  let intentKey = "";
+  let blessingCount = -1;
   let announceUntil = 0;
   let resultUntil = 0;
   let dashQueued = false;
@@ -53,6 +57,11 @@
   const moveKeys = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
   const dashKeys = new Set(["Space", "ShiftLeft", "ShiftRight"]);
   const step = 1 / 60;
+  const weaponShapes = {
+    kunai: '<path d="M28 52 48 29l8-2 23-17-12 26-8 3-23 20z"/><path d="m48 29 11 10m-6-5 26-24M35 52l-5 5" fill="none" stroke="#20343d" stroke-width="2"/><circle cx="25" cy="59" r="6" fill="none" stroke="currentColor" stroke-width="3"/>',
+    slash: '<path d="M37 43Q63 37 88 12 78 36 40 48z"/><path d="m14 54 21-10 3 5-21 10zM32 41l5-2 7 13-5 3z"/><path d="M44 45Q69 36 84 18" fill="none" stroke="#577f85" stroke-width="1.5"/>',
+    fan: '<path d="M50 58 19 29Q30 9 50 10t31 19z" fill="#bc4d49" stroke="currentColor" stroke-width="2"/><path d="M50 58 28 19m22 39L39 13m11 45V10m0 48 11-45M50 58l22-39" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="50" cy="58" r="3"/>'
+  };
 
   function saveRecord(won = false) {
     if (!game) return;
@@ -102,13 +111,30 @@
     ui.controls.textContent = controls;
     ui.controls.hidden = !controls;
     ui.choices.replaceChildren();
-    for (const [name, detail, action] of options) {
+    for (const [name, detail, action, decoration] of options) {
       const button = document.createElement("button");
       const title = document.createElement("strong");
       button.type = "button";
       button.className = "choice";
+      if (decoration?.weapon) {
+        button.classList.add("weapon-card");
+        button.innerHTML = `<svg viewBox="0 0 100 68" fill="currentColor" aria-hidden="true" focusable="false">${weaponShapes[decoration.weapon]}</svg>`;
+      } else if (decoration?.badge) {
+        const badge = document.createElement("i");
+        button.classList.add("blessing-card");
+        badge.className = "blessing-badge";
+        badge.setAttribute("aria-hidden", "true");
+        badge.textContent = decoration.badge;
+        button.append(badge);
+      }
       title.textContent = name;
       button.append(title);
+      if (decoration?.tag) {
+        const tag = document.createElement("span");
+        tag.className = "weapon-tag";
+        tag.textContent = decoration.tag;
+        button.append(tag);
+      }
       if (detail) {
         const text = document.createElement("span");
         text.textContent = detail;
@@ -129,9 +155,10 @@
     clearInput();
     const choices = Object.entries(K.weapons).map(([id, w]) => [w.name, w.info, () => {
       game = new K.Game(id, difficulty, change);
-      healthKey = ammoKey = dashKey = waveKey = "";
+      healthKey = ammoKey = dashKey = waveKey = intentKey = "";
+      blessingCount = -1;
       game.beginWave();
-    }]);
+    }, { weapon: id, tag: w.tag }]);
     menu("K A T A N A D A S H", "一闪", "暗墨庭院 · 选一把武器，破六重妖阵", choices, recordLine(difficulty),
       "WASD / 方向键 / 拖拽移动　·　空格 / Shift 一闪　·　Esc 暂停　·　触屏拖动摇杆");
   }
@@ -175,7 +202,10 @@
       showBattle();
     } else if (event === "blessing") {
       mode = "blessing";
-      const choices = game.offer().map(id => [K.blessings[id].name, K.blessings[id].info, () => game.bless(id)]);
+      const choices = game.offer().map(id => {
+        const blessing = K.blessings[id];
+        return [blessing.title, blessing.info, () => game.bless(id), { badge: blessing.icon }];
+      });
       menu(`第 ${game.wave} 关守住了`, "择一祝福", "选定后进入下一关", choices);
     } else {
       mode = "result";
@@ -213,22 +243,61 @@
     const health = `${p.hp}/${p.shield}`;
     if (health !== healthKey) {
       healthKey = health;
-      ui.health.innerHTML = '<span>❤️</span>'.repeat(p.hp) + '<span class="spent">❤️</span>'.repeat(game.rules.health - p.hp) +
-        '<span>🛡️</span>'.repeat(p.shield) + '<span class="spent">🛡️</span>'.repeat(game.rules.shields - p.shield);
+      ui.health.innerHTML = '<i class="hp-pip" aria-hidden="true"></i>'.repeat(p.hp) +
+        '<i class="hp-pip spent" aria-hidden="true"></i>'.repeat(game.rules.health - p.hp) +
+        '<i class="shield-pip" aria-hidden="true"></i>'.repeat(p.shield) +
+        '<i class="shield-pip spent" aria-hidden="true"></i>'.repeat(game.rules.shields - p.shield);
       ui.health.setAttribute("aria-label", `生命 ${p.hp} 格，护盾 ${p.shield} 格`);
     }
     const capacity = game.capacity;
     const ammo = `${p.ammo}/${capacity}`;
     if (ammo !== ammoKey) {
       ammoKey = ammo;
-      ui.ammo.innerHTML = '<i class="round"></i>'.repeat(p.ammo) + '<i class="round spent"></i>'.repeat(capacity - p.ammo) +
-        `<span id="ammo-label">${p.reload > 0 ? "装弹中" : ammo}</span>`;
+      ui.magazine.innerHTML = '<i class="round"></i>'.repeat(p.ammo) + '<i class="round spent"></i>'.repeat(capacity - p.ammo);
+      ui.reloadTrack.hidden = !p.reload;
+      if (!p.reload) ui.reloadFill.style.transform = "";
+      ui.magazine.hidden = Boolean(p.reload);
+      ui.ammoLabel.textContent = p.reload ? "装弹 0%" : ammo;
+    }
+    if (p.reload) {
+      const progress = 1 - p.reload / K.playerRules.reload;
+      ui.reloadFill.style.transform = `scaleX(${progress})`;
+      const label = `装弹 ${Math.floor(progress * 100)}%`;
+      if (ui.ammoLabel.textContent !== label) ui.ammoLabel.textContent = label;
+    }
+    const ready = game.intent === 100;
+    const intent = Math.floor(game.intent);
+    if (intentKey !== intent) {
+      intentKey = intent;
+      const rank = ready ? "极" : intent >= 66 ? "影" : intent >= 33 ? "刃" : "凡";
+      ui.intentRank.textContent = rank;
+      ui.intentFill.style.transform = `scaleX(${intent / 100})`;
+      ui.intent.classList.toggle("ready", ready);
+      ui.intent.setAttribute("aria-valuenow", intent);
+      ui.intent.setAttribute("aria-valuetext", `${rank}，${intent}%`);
     }
     const charges = `${p.charges} / ${game.maxCharges}`;
-    if (charges !== dashKey) {
-      dashKey = charges;
+    const dashState = `${charges}/${ready}`;
+    if (dashState !== dashKey) {
+      dashKey = dashState;
+      ui.dashTitle.textContent = ready ? "真·一闪" : "一闪";
+      ui.dash.classList.toggle("ultimate-ready", ready);
       ui.dashCount.textContent = charges;
-      ui.dash.setAttribute("aria-label", `一闪滑铲，充能 ${charges}`);
+      ui.dash.setAttribute("aria-label", `${ready ? "真·一闪就绪" : "一闪滑铲"}，充能 ${charges}`);
+    }
+    if (blessingCount !== game.blessings.size) {
+      blessingCount = game.blessings.size;
+      ui.blessings.hidden = !blessingCount;
+      ui.blessings.replaceChildren();
+      for (const id of game.blessings) {
+        const { icon, title } = K.blessings[id];
+        const badge = document.createElement("span");
+        badge.textContent = icon;
+        badge.title = title;
+        badge.setAttribute("role", "img");
+        badge.setAttribute("aria-label", title);
+        ui.blessings.append(badge);
+      }
     }
     ui.dashMask.style.setProperty("--cooldown", `${p.recharge / K.playerRules.dashCooldown * 100}%`);
     const remaining = game.enemies.length + game.spawns.length;
@@ -253,6 +322,7 @@
   function clearInput() {
     keys.clear();
     dashQueued = false;
+    if (game) game.player.dashBuffer = 0;
     stopStick();
   }
 

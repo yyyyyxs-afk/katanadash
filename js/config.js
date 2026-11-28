@@ -14,9 +14,9 @@ window.Katana = window.Katana || {};
     shura: { name: "修罗", health: 3, shields: 1, enemyHp: 1.25, enemySpeed: 1.12, tempo: 1.18 }
   };
   K.weapons = {
-    kunai: { name: "🗡 苦无", info: "10 发 · 高速精准投射", clip: 10, interval: .145, speed: 760, damage: 17, radius: 3, range: 510, color: "#f4dfac" },
-    slash: { name: "🌀 居合剑气", info: "6 发 · 宽弧穿透", clip: 6, interval: .32, speed: 520, damage: 32, radius: 19, range: 450, color: "#c8fff2" },
-    fan: { name: "🪭 铁扇", info: "4 发 · 五针扇形齐射", clip: 4, interval: .33, speed: 795, damage: 13, radius: 2, range: 350, color: "#fac8bb" }
+    kunai: { name: "苦无", tag: "速射 · 灵动", info: "10 发 · 高速精准投射", clip: 10, interval: .145, swing: .12, speed: 760, damage: 17, radius: 3, range: 510, color: "#c5f5ed" },
+    slash: { name: "居合太刀", tag: "穿透 · 破盾", info: "6 发 · 宽弧穿透", clip: 6, interval: .32, swing: .24, speed: 520, damage: 32, radius: 19, range: 450, color: "#c8fff2" },
+    fan: { name: "铁扇", tag: "五针 · 近爆", info: "4 发 · 五针扇形齐射", clip: 4, interval: .33, swing: .22, speed: 795, damage: 13, radius: 2, range: 350, color: "#fac8bb" }
   };
   K.enemies = {
     ronin: { hp: 57, speed: 128, r: 13, color: "#c45555" },
@@ -56,17 +56,17 @@ window.Katana = window.Katana || {};
     [{ ronin: 2, archer: 1, shield_oni: 1, boss: 1 }]
   ];
   K.blessings = {
-    flame_dash: { name: "🔥 烈焰一闪", info: "滑铲留下燃烧火道" },
-    thunder_parry: { name: "⚡ 雷光弹反", info: "弹反时额外落下一道天雷" },
-    sakura_burst: { name: "🌸 樱吹雪", info: "一闪装满后，下一击向三路分裂" },
-    double_dash: { name: "🌀 双重一闪", info: "一闪最多储存两层充能" },
-    soul_mark: { name: "🗡 追魂印记", info: "武器叠印，一闪引爆造成 55 伤害" },
-    frost_blade: { name: "❄ 寒霜斩", info: "一闪和弹反冻结附近敌人 1.4 秒" },
-    parry_shield: { name: "🛡 见切护体", info: "成功弹反立即补一格盾" },
-    overcharge_clip: { name: "💥 瞬装秘术", info: "弹匣容量翻倍，射速提升 25%" },
-    blood_edge: { name: "🩸 嗜血刀意", info: "每连续击杀 6 名妖魔补一格盾，受击清空连杀" },
-    chain_blast: { name: "💣 连锁爆破", info: "击杀有 45% 概率引发 82px 爆裂，造成 42 伤害并击退" },
-    rice: { name: "🍙 饭团休整", info: "立即恢复一格生命" }
+    flame_dash: { icon: "🔥", title: "烈焰一闪", info: "滑铲留下燃烧火道" },
+    thunder_parry: { icon: "⚡", title: "雷光弹反", info: "弹反时额外落下一道天雷" },
+    sakura_burst: { icon: "🌸", title: "樱吹雪", info: "一闪装满后，下一击向三路分裂" },
+    double_dash: { icon: "🌀", title: "双重一闪", info: "一闪最多储存两层充能" },
+    soul_mark: { icon: "🗡", title: "追魂印记", info: "武器叠印，一闪引爆造成 55 伤害" },
+    frost_blade: { icon: "❄", title: "寒霜斩", info: "一闪和弹反冻结附近敌人 1.4 秒" },
+    parry_shield: { icon: "🛡", title: "见切护体", info: "成功弹反立即补一格盾" },
+    overcharge_clip: { icon: "💥", title: "瞬装秘术", info: "弹匣容量翻倍，射速提升 25%" },
+    blood_edge: { icon: "🩸", title: "嗜血刀意", info: "每连续击杀 6 名妖魔补一格盾，受击清空连杀" },
+    chain_blast: { icon: "💣", title: "连锁爆破", info: "击杀有 45% 概率引发 82px 爆裂，造成 42 伤害并击退" },
+    rice: { icon: "🍙", title: "饭团休整", info: "立即恢复一格生命" }
   };
   K.dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   K.clamp = (n, low, high) => Math.max(low, Math.min(high, n));
