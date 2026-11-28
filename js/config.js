@@ -13,6 +13,58 @@ window.Katana = window.Katana || {};
     ronin: { name: "浪人", health: 4, shields: 2, enemyHp: 1.24, enemySpeed: 1.08, tempo: 1.16 },
     shura: { name: "修罗", health: 3, shields: 1, enemyHp: 1.58, enemySpeed: 1.20, tempo: 1.34 }
   };
+  K.heroes = {
+    ronin_hero: {
+      name: "苍 · 暗墨浪人", short: "苍 · 浪人", tag: "居合 · 收刀断斩",
+      draw: "居合·一文字拔刀斩",
+      info: "均衡浪人 · 拔刀疾驰划出一文字斩线，收刀瞬间追加断斩",
+      hpDelta: 0, shieldDelta: 0, speedScale: 1, dashCooldownScale: 1, parryBonus: 0,
+      intentBonus: 1, color: "#d8faff", cloth: "#d3444c"
+    },
+    kunoichi: {
+      name: "胧 · 影流女忍", short: "胧 · 女忍", tag: "瞬影 · 十字双刃",
+      draw: "影舞·瞬影十字拔刀",
+      info: "移速 +10% · 冷却 −18% · 生命 −1 · 落点瞬发十字拔刀斩",
+      hpDelta: -1, shieldDelta: 0, speedScale: 1.10, dashCooldownScale: .82, parryBonus: 0,
+      intentBonus: 1.2, color: "#e893ff", cloth: "#ad387e"
+    },
+    oni_samurai: {
+      name: "岳 · 赤甲鬼武士", short: "岳 · 鬼武士", tag: "断山 · 赤焰重拔",
+      draw: "断山·赤焰破阵斩",
+      info: "护盾 +1 · 弹反加宽 · 移速 −7% · 落点挥出破盾赤焰重斩",
+      hpDelta: 0, shieldDelta: 1, speedScale: .93, dashCooldownScale: 1.12, parryBonus: 5,
+      intentBonus: 1, color: "#ffae5e", cloth: "#e04449"
+    }
+  };
+  K.createRng = seed => () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let bits = Math.imul(seed ^ (seed >>> 15), seed | 1);
+    bits ^= bits + Math.imul(bits ^ (bits >>> 7), bits | 61);
+    return ((bits ^ (bits >>> 14)) >>> 0) / 4294967296;
+  };
+  K.dateSeed = date => {
+    let hash = 2166136261;
+    for (const char of date) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+    return hash >>> 0;
+  };
+  K.today = (now = new Date()) => {
+    const pad = n => String(n).padStart(2, "0");
+    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  };
+  const trialAffixes = [
+    { label: "弹反剑意 +30%", parry: 1.3, speed: 1, damage: 1 },
+    { label: "疾风步 · 移速 +12%", parry: 1, speed: 1.12, damage: 1 },
+    { label: "利刃 · 武器与拔刀伤害 +15%", parry: 1, speed: 1, damage: 1.15 }
+  ];
+  K.dailyTrial = date => {
+    const seed = K.dateSeed(date);
+    const rng = K.createRng(seed);
+    const pick = list => list[Math.floor(rng() * list.length)];
+    return {
+      date, seed, hero: pick(Object.keys(K.heroes)), weapon: pick(Object.keys(K.weapons)),
+      difficulty: pick(["ronin", "shura"]), affix: pick(trialAffixes)
+    };
+  };
   K.seals = {
     first_clear: { stamp: "破阵", title: "初破妖阵", desc: "任意难度通关第 9 关赤鬼大将" },
     shura_clear: { stamp: "修罗", title: "修罗问道", desc: "修罗难度通关第 9 关赤鬼大将" },

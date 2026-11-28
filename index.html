@@ -8,6 +8,9 @@
   <meta name="theme-color" content="#0f1218">
   <title>一闪 · KATANADASH</title>
   <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <template id="web-manifest"><link rel="manifest" href="manifest.json"></template>
 </head>
 <body>
   <main id="game" aria-label="一闪游戏">
@@ -33,22 +36,30 @@
       <button id="btn-pause" type="button" hidden>暂停</button>
       <button id="btn-full" type="button" hidden>全屏</button>
     </div>
-    <div id="stick" hidden><i></i></div>
-    <div id="stick-guide" aria-hidden="true"></div>
-    <button id="btn-dash" type="button" aria-label="一闪滑铲" hidden>
-      <i id="dash-mask"></i><span id="dash-title">一闪</span><small id="dash-count"></small>
+    <div id="stick" aria-hidden="true" hidden><i></i></div>
+    <button id="btn-dash" type="button" aria-label="拔刀斩一闪" hidden>
+      <i id="dash-mask"></i><span id="dash-title">拔刀斩</span><small id="dash-count"></small>
     </button>
     <div id="announcement" role="status" hidden></div>
     <section id="overlay" aria-label="游戏菜单">
       <div id="panel">
+        <div id="challenge-banner" hidden>
+          <p id="challenge-status" role="status"></p>
+          <button id="btn-free" type="button" class="lacquer-button" hidden>自由选局</button>
+        </div>
         <div id="journey-bar" role="group" aria-label="三幕征途" hidden></div>
         <p id="eyebrow"></p>
         <h1 id="heading"></h1>
         <p id="description"></p>
-        <fieldset id="difficulty" aria-label="游戏难度" hidden>
-          <label><input type="radio" name="difficulty" value="ronin" checked><span>浪人 · 标准</span></label>
-          <label><input type="radio" name="difficulty" value="shura"><span>修罗 · 高难</span></label>
-        </fieldset>
+        <div id="run-select" hidden>
+          <fieldset id="difficulty" aria-label="游戏难度">
+            <label><input type="radio" name="difficulty" value="ronin" checked><span>浪人 · 标准</span></label>
+            <label><input type="radio" name="difficulty" value="shura"><span>修罗 · 高难</span></label>
+            <label><input type="radio" name="difficulty" value="daily"><span>📅 今日试炼</span></label>
+          </fieldset>
+          <fieldset id="hero-select" aria-label="选择武士"></fieldset>
+          <p id="hero-detail" aria-live="polite"></p>
+        </div>
         <div id="seal-grid" hidden></div>
         <div id="school-strip" role="group" aria-label="流派觉醒进度" hidden></div>
         <div id="choices"></div>

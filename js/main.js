@@ -1,6 +1,8 @@
 (() => {
   const K = window.Katana;
   const byId = id => document.getElementById(id);
+  const webPlay = location.protocol === "https:" || location.protocol === "http:";
+  if (webPlay) document.head.append(byId("web-manifest").content.cloneNode(true));
   const ui = {
     game: byId("game"), arena: byId("arena"), hud: byId("hud"), health: byId("health"),
     ammo: byId("ammo"), wave: byId("wave"), boss: byId("boss"), bossFill: byId("boss-fill"),
@@ -10,6 +12,8 @@
     dash: byId("btn-dash"), dashTitle: byId("dash-title"), dashMask: byId("dash-mask"), dashCount: byId("dash-count"),
     announcement: byId("announcement"), overlay: byId("overlay"), eyebrow: byId("eyebrow"),
     heading: byId("heading"), description: byId("description"), choices: byId("choices"), difficulty: byId("difficulty"),
+    runSelect: byId("run-select"), heroes: byId("hero-select"), heroDetail: byId("hero-detail"),
+    challengeBanner: byId("challenge-banner"), challengeStatus: byId("challenge-status"), free: byId("btn-free"),
     reroll: byId("btn-reroll"), journey: byId("journey-bar"), schools: byId("school-strip"), quest: byId("main-quest"),
     records: byId("records"), controls: byId("controls"), rotate: byId("rotate"), closeRotate: byId("btn-rotate"),
     sealButton: byId("btn-seals"), sealGrid: byId("seal-grid"), sealToast: byId("seal-toast"),
@@ -20,8 +24,10 @@
   const stickKnob = ui.stick.firstElementChild;
   const touchScreen = window.matchMedia("(pointer: coarse)");
   const recordKey = "katanadash_records_v11";
+  const dailyRecordKey = "katanadash_daily_v20";
   const sealKey = "katanadash_seals_v16";
   const records = { ronin: { wins: 0, parries: 0, wave: 0 }, shura: { wins: 0, parries: 0, wave: 0 } };
+  const dailyRecords = new Map();
   const seals = new Set();
   const clearedWeapons = new Set();
   const slainBosses = new Set();
@@ -58,7 +64,10 @@
   let game = null;
   let idleStage;
   let mode = "home";
-  let difficulty = "ronin";
+  let friend = readChallenge();
+  let difficulty = friend?.difficulty ?? "ronin";
+  let heroId = friend?.hero ?? "ronin_hero";
+  let shareSeed;
   let muted = false;
   let previous = 0;
   let accumulator = 0;
@@ -79,14 +88,7 @@
   let stickPointer = null;
   let originX = 0;
   let originY = 0;
-  let stickOffsetX = 0;
-  let stickOffsetY = 0;
-  let stickLeft = 0;
-  let stickRight = 0;
-  let stickTop = 0;
-  let stickBottom = 0;
   let stickRadius = 32;
-  let stickRim = null;
   let stickX = 0;
   let stickY = 0;
   const keys = new Set();
@@ -104,6 +106,18 @@
 
   function saveRecord(won = false) {
     if (!game) return;
+    if (game.trial) {
+      const date = game.trial.date;
+      const record = dailyRecord(date);
+      record.wave = Math.max(record.wave, game.wave);
+      record.parries = Math.max(record.parries, game.parries);
+      try {
+        localStorage.setItem(`${dailyRecordKey}_${date}`, JSON.stringify(record));
+      } catch {
+        // Keep this session's trial records in memory.
+      }
+      return;
+    }
     const record = records[game.difficulty];
     const parries = Math.max(record.parries, game.parries);
     const wave = Math.max(record.wave, game.wave);
@@ -116,6 +130,49 @@
     } catch {
       // Keep this session's records in memory.
     }
+  }
+
+  function dailyRecord(date) {
+    const record = dailyRecords.get(date) ?? { wave: 0, parries: 0 };
+    try {
+      const saved = JSON.parse(localStorage.getItem(`${dailyRecordKey}_${date}`));
+      for (const key of Object.keys(record)) {
+        if (Number.isSafeInteger(saved?.[key])) record[key] = Math.max(record[key], saved[key]);
+      }
+    } catch {
+      // Keep this session's trial records in memory.
+    }
+    dailyRecords.set(date, record);
+    return record;
+  }
+
+  function dailyRecordLine(date) {
+    const { wave, parries } = dailyRecord(date);
+    return `${date} 试炼纪录 · 最高关卡 ${wave || "—"} · 单局最高弹反 ${parries} 次`;
+  }
+
+  function readChallenge() {
+    const params = new URLSearchParams(location.search);
+    const hero = params.get("hero");
+    const weapon = params.get("weapon");
+    const difficulty = params.get("diff");
+    const digits = params.get("seed");
+    if (!Object.hasOwn(K.heroes, hero) || !Object.hasOwn(K.weapons, weapon) ||
+      !Object.hasOwn(K.difficulties, difficulty) || !/^\d{1,10}$/.test(digits) || Number(digits) > 0xffffffff) return null;
+    const seed = Number(digits);
+    const date = params.get("day");
+    if (date !== null) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+      const [year, month, day] = date.split("-").map(Number);
+      if (!year) return null;
+      const calendar = new Date(year, month - 1, day);
+      if (year < 100) calendar.setFullYear(year);
+      if (calendar.getFullYear() !== year || calendar.getMonth() !== month - 1 || calendar.getDate() !== day) return null;
+    }
+    const candidate = date ? K.dailyTrial(date) : null;
+    const trial = candidate && candidate.seed === seed && candidate.hero === hero &&
+      candidate.weapon === weapon && candidate.difficulty === difficulty ? candidate : null;
+    return { hero, weapon, difficulty, seed, trial };
   }
 
   function saveSeals() {
@@ -191,8 +248,6 @@
         K.view.h = K.clamp(560 / aspect, 640, 1080);
         K.view.w = K.view.h * aspect;
       }
-      stickRadius = K.clamp(Math.min(width, height) * .115, 32, 50);
-      ui.game.style.setProperty("--stick-size", `${stickRadius * 2}px`);
       stopStick();
       if (game) game.updateCamera(1);
     }
@@ -274,12 +329,17 @@
     ui.overlay.classList.toggle("weapon-select", mode === "home");
     ui.hud.hidden = true;
     ui.dash.hidden = true;
+    ui.stick.hidden = true;
+    stopStick();
     ui.pause.hidden = mode !== "pause";
     ui.announcement.hidden = true;
     ui.eyebrow.textContent = eyebrow;
     ui.heading.textContent = heading;
     ui.description.textContent = description;
-    ui.difficulty.hidden = mode !== "home";
+    ui.runSelect.hidden = mode !== "home";
+    ui.challengeBanner.hidden = true;
+    ui.free.hidden = true;
+    ui.overlay.classList.remove("locked-kit");
     ui.reroll.hidden = mode !== "blessing";
     ui.sealButton.hidden = mode !== "home";
     ui.sealGrid.hidden = mode !== "seals";
@@ -355,16 +415,73 @@
     idleStage = K.arena.setStage(1);
     K.audio.music(false, false);
     clearInput();
-    const choices = Object.entries(K.weapons).map(([id, w]) => [w.name, w.info, () => {
-      game = new K.Game(id, difficulty, change);
-      healthKey = ammoKey = dashKey = waveKey = intentKey = "";
-      blessingWave = 0;
-      game.beginWave();
-    }, { weapon: id, tag: w.tag }]);
-    const controls = touchScreen.matches ? "左半拖动移动 · 右半轻点一闪" :
-      "WASD / 方向键 / 拖拽移动　·　空格 / Shift 一闪　·　Esc 暂停　·　触屏左半摇杆 · 右半轻点一闪";
-    menu("K A T A N A D A S H", "一闪", "赤月降临 · 拔刀斩三将，破三幕九阵", choices, recordLine(difficulty), controls);
+    const daily = difficulty === "daily";
+    const trial = daily ? K.dailyTrial(K.today()) : friend?.trial;
+    const kit = friend || trial;
+    const selectedHero = K.heroes[kit ? kit.hero : heroId];
+    const selectedDifficulty = kit ? kit.difficulty : difficulty;
+    const weapons = kit ? [kit.weapon] : Object.keys(K.weapons);
+    const choices = weapons.map(id => {
+      const w = K.weapons[id];
+      const title = daily ? "开启今日试炼" : friend ? "迎战好友挑战" : w.name;
+      return [title, kit ? w.name : w.info, () => {
+        const activeTrial = daily ? K.dailyTrial(K.today()) : trial;
+        if (daily && activeTrial.date !== trial.date) {
+          home();
+          return;
+        }
+        game = new K.Game(id, selectedDifficulty, change, {
+          hero: kit ? kit.hero : heroId, seed: kit?.seed, trial: activeTrial
+        });
+        shareSeed = game.seed ?? Math.floor(Math.random() * 4294967296);
+        healthKey = ammoKey = dashKey = waveKey = intentKey = "";
+        blessingWave = 0;
+        announceUntil = 0;
+        game.beginWave();
+      }, { weapon: id, tag: w.tag }];
+    });
+    const touchControls = "触屏左下固定摇杆 · 右半轻点一闪";
+    const controls = touchScreen.matches ? touchControls :
+      `WASD / 方向键 / 拖拽移动　·　空格 / Shift 一闪　·　Esc 暂停　·　${touchControls}`;
+    const description = trial
+      ? `📅 今日试炼 · ${trial.date} · ${selectedHero.short} + ${K.weapons[trial.weapon].name} · ${trial.affix.label}`
+      : "赤月降临 · 拔刀斩三将，破三幕九阵";
+    menu("K A T A N A D A S H", "一闪", description, choices,
+      trial ? dailyRecordLine(trial.date) : recordLine(selectedDifficulty), controls);
+    ui.overlay.classList.toggle("locked-kit", Boolean(kit));
+    ui.heroes.disabled = Boolean(kit);
+    syncHero(kit ? kit.hero : heroId);
+    for (const field of ui.difficulty.elements) field.checked = field.value === difficulty;
+    if (trial) ui.heroDetail.textContent = `${K.difficulties[selectedDifficulty].name}规则 · ${ui.heroDetail.textContent}`;
+    if (friend) {
+      setChallengeStatus("已载入好友挑战 · 点击即刻迎战");
+      ui.free.hidden = false;
+    }
     ui.sealButton.textContent = `印章图鉴 ${seals.size} / ${Object.keys(K.seals).length}`;
+  }
+
+  for (const [id, hero] of Object.entries(K.heroes)) {
+    const label = document.createElement("label");
+    const input = document.createElement("input");
+    const text = document.createElement("span");
+    input.type = "radio";
+    input.name = "hero";
+    input.value = id;
+    input.setAttribute("aria-label", hero.name);
+    text.textContent = hero.short;
+    label.append(input, text);
+    ui.heroes.append(label);
+  }
+
+  function syncHero(id) {
+    for (const input of ui.heroes.elements) input.checked = input.value === id;
+    const { tag, info } = K.heroes[id];
+    ui.heroDetail.textContent = `${tag}｜${info}`;
+  }
+
+  function setChallengeStatus(message) {
+    ui.challengeStatus.textContent = message;
+    ui.challengeBanner.hidden = false;
   }
 
   function showSeals() {
@@ -393,8 +510,18 @@
   ui.sealButton.addEventListener("click", showSeals);
 
   ui.difficulty.addEventListener("change", () => {
+    friend = null;
     difficulty = ui.difficulty.querySelector("input:checked").value;
-    ui.records.textContent = recordLine(difficulty);
+    home();
+  });
+  ui.heroes.addEventListener("change", event => {
+    heroId = event.target.value;
+    syncHero(heroId);
+  });
+  ui.free.addEventListener("click", () => {
+    friend = null;
+    home();
+    ui.difficulty.querySelector("input:checked").focus();
   });
 
   function showBattle() {
@@ -402,6 +529,7 @@
     ui.overlay.hidden = true;
     ui.hud.hidden = false;
     ui.dash.hidden = false;
+    ui.stick.hidden = false;
     ui.pause.hidden = false;
     ui.pause.textContent = "暂停";
     ui.announcement.hidden = game.time >= announceUntil;
@@ -464,6 +592,8 @@
       showBlessings(game.offer());
     } else {
       mode = "result";
+      ui.stick.hidden = true;
+      stopStick();
       resultUntil = performance.now() + (event === "win" ? 360 : 270);
     }
   }
@@ -495,11 +625,51 @@
     game.fx.length = 0;
     mode = "settled";
     const heading = won ? "破阵通关" : game.endless ? "无尽止步" : "阵中折刃";
-    const detail = `${game.rules.name} · ${waveLabel()} · 本局弹反 ${game.parries} 次`;
-    const choices = [["再战一局", "重新选难度和武器", home]];
+    const detail = `${game.hero.name} · ${game.rules.name} · ${waveLabel()} · 本局弹反 ${game.parries} 次`;
+    const choices = [["再战一局", "返回备战", home]];
     if (won) choices.unshift(["踏入无尽修罗", "继承本局祝福，继续闯关", () => game.enterEndless(), { primary: true }]);
+    choices.push(["复制挑战链接", game.seed === undefined ? "以本局配置发起固定种子挑战" : "分享本局种子与配置", copyChallenge]);
     choices.push(["生成战绩卷轴", "预览并保存本局战绩", showPoster]);
-    menu(won ? "赤鬼大将已倒下" : game.stage.name, heading, detail, choices, recordLine(game.difficulty));
+    menu(won ? "赤鬼大将已倒下" : game.stage.name, heading, detail, choices,
+      game.trial ? dailyRecordLine(game.trial.date) : recordLine(game.difficulty));
+    if (game.trial) setChallengeStatus(`📅 今日试炼 · ${game.trial.date}`);
+  }
+
+  async function copyChallenge() {
+    const run = game;
+    const params = new URLSearchParams({
+      hero: run.heroId, weapon: run.weapon, diff: run.difficulty, seed: String(shareSeed)
+    });
+    if (run.trial) params.set("day", run.trial.date);
+    const url = new URL(webPlay ? location.href : "https://katanadash.onrender.com/");
+    url.hash = "";
+    url.search = params;
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(url.href);
+      copied = true;
+    } catch {
+      if (game !== run || mode !== "settled") return;
+      const focused = document.activeElement;
+      const field = document.createElement("textarea");
+      field.value = url.href;
+      field.readOnly = true;
+      field.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+      try {
+        document.body.append(field);
+        field.select();
+        copied = document.execCommand("copy");
+      } catch {
+        // Report clipboard failures in the result menu.
+      } finally {
+        field.remove();
+        focused?.focus({ preventScroll: true });
+      }
+    }
+    if (game === run && mode === "settled") {
+      const message = copied ? "已复制挑战链接" : "暂时无法复制挑战链接，请重试或检查浏览器的剪贴板权限。";
+      setChallengeStatus(run.trial ? `📅 今日试炼 · ${run.trial.date}｜${message}` : message);
+    }
   }
 
   function posterTitle() {
@@ -587,9 +757,15 @@
     stamp("一闪", 62, 55, 102, true);
     text("战绩卷轴", 190, 79, 20, gold, 400, 700);
     text(posterTitle(), 185, 137, 53, ivory, 510, 900);
+    text(game.hero.name, 190, 159, 18, gold, 280, 700);
     ink.textAlign = "right";
     const outcome = game.phase === "win" ? "破阵通关" : game.endless ? "无尽止步" : "阵中折刃";
     text(outcome, 896, 145, 21, gold, 154, 700);
+    if (game.trial) {
+      ink.fillStyle = "#6c262d";
+      ink.fillRect(718, 76, 178, 31);
+      text(`今日试炼 · ${game.trial.date}`, 887, 97, 16, ivory, 160, 700);
+    }
     ink.textAlign = "left";
     line(62, 173, 898, vermilion);
 
@@ -657,12 +833,12 @@
       game.intentBurst = 0;
       saveRecord();
       clearInput();
-      K.audio.music(false, game.bossMusic);
+      K.audio.music(false, game.bossMusic, game.stageIndex);
       ui.pause.textContent = "继续";
       menu(waveLabel(), "暂停", "", [["继续战斗", "", pause]]);
     } else if (mode === "pause") {
       K.audio.unlock();
-      K.audio.music(true, game.bossMusic);
+      K.audio.music(true, game.bossMusic, game.stageIndex);
       accumulator = 0;
       showBattle();
     }
@@ -710,10 +886,11 @@
     const dashState = `${charges}/${ready}`;
     if (dashState !== dashKey) {
       dashKey = dashState;
-      ui.dashTitle.textContent = ready ? "真·一闪" : "一闪";
+      ui.dashTitle.textContent = ready ? "真·一闪" : "拔刀斩";
       ui.dash.classList.toggle("ultimate-ready", ready);
       ui.dashCount.textContent = charges;
-      ui.dash.setAttribute("aria-label", `${ready ? "真·一闪就绪" : "一闪滑铲"}，充能 ${charges}`);
+      ui.dash.title = ready ? "奥义 · 真·一闪" : game.hero.draw;
+      ui.dash.setAttribute("aria-label", `${ui.dash.title}，充能 ${charges}`);
     }
     if (blessingWave !== game.wave) {
       blessingWave = game.wave;
@@ -750,9 +927,9 @@
   function stopStick() {
     const id = stickPointer;
     stickPointer = null;
-    stickRim = null;
     stickX = stickY = 0;
-    ui.stick.hidden = true;
+    ui.stick.classList.remove("active");
+    stickKnob.style.transform = "";
     if (id !== null && ui.arena.hasPointerCapture(id)) ui.arena.releasePointerCapture(id);
   }
 
@@ -784,11 +961,18 @@
     dashPressTimer = setTimeout(() => ui.dash.classList.remove("pressed"), 120);
   }
 
-  function placeStick(x, y) {
-    originX = K.clamp(x, stickLeft, stickRight);
-    originY = K.clamp(y, stickTop, stickBottom);
-    ui.stick.style.left = `${originX}px`;
-    ui.stick.style.top = `${originY}px`;
+  function updateStick(event) {
+    const x = event.clientX - originX;
+    const y = event.clientY - originY;
+    const distance = Math.hypot(x, y);
+    const strength = K.clamp((distance / stickRadius - .08) / .92, 0, 1);
+    const scale = strength ? strength / distance : 0;
+    stickX = x * scale;
+    stickY = y * scale;
+    if (event.pointerType === "touch") {
+      const reach = stickRadius * .62;
+      stickKnob.style.transform = `translate(${stickX * reach}px, ${stickY * reach}px)`;
+    }
   }
 
   ui.arena.addEventListener("pointerdown", event => {
@@ -802,60 +986,22 @@
     event.preventDefault();
     K.audio.unlock();
     stickPointer = event.pointerId;
-    const style = getComputedStyle(ui.game);
-    const inset = side => parseFloat(style.getPropertyValue(`--safe-${side}`)) || 0;
-    const margin = stickRadius + 4;
-    stickLeft = Math.min(width / 2, inset("left") + margin);
-    stickRight = Math.max(width / 2, width - inset("right") - margin);
-    stickTop = Math.min(height / 2, inset("top") + margin);
-    stickBottom = Math.max(height / 2, height - inset("bottom") - margin);
-    placeStick(event.offsetX, event.offsetY);
-    // Keep the initial contact neutral when the visible ring must move inward.
-    stickOffsetX = originX - event.offsetX;
-    stickOffsetY = originY - event.offsetY;
-    stickKnob.style.transform = "";
-    ui.stick.hidden = false;
+    if (event.pointerType === "touch") {
+      ui.stick.classList.add("active");
+      const base = ui.stick.getBoundingClientRect();
+      originX = base.left + base.width / 2;
+      originY = base.top + base.height / 2;
+      stickRadius = base.width / 2;
+    } else {
+      originX = event.clientX;
+      originY = event.clientY;
+      stickRadius = K.clamp(Math.min(width, height) * .115, 32, 50);
+    }
+    updateStick(event);
     ui.arena.setPointerCapture(stickPointer);
   });
   ui.arena.addEventListener("pointermove", event => {
-    if (event.pointerId !== stickPointer) return;
-    const { offsetX, offsetY } = event;
-    const radius = stickRadius;
-    let x = offsetX + stickOffsetX - originX;
-    let y = offsetY + stickOffsetY - originY;
-    let distance = Math.hypot(x, y);
-    if (event.pointerType === "touch") {
-      if (stickRim) {
-        const rimX = stickRim.x - originX;
-        const rimY = stickRim.y - originY;
-        const inward = ((rimX - x) * rimX + (rimY - y) * rimY) / Math.hypot(rimX, rimY);
-        // A short inward pull from the rim starts a new stroke in that direction.
-        if (inward >= radius * .14) {
-          x -= rimX;
-          y -= rimY;
-          placeStick(stickRim.x, stickRim.y);
-          stickOffsetX = originX + x - offsetX;
-          stickOffsetY = originY + y - offsetY;
-          stickRim = null;
-          distance = Math.hypot(x, y);
-        }
-      }
-      if (distance > radius) {
-        const excess = distance - radius;
-        const follow = Math.max(excess * .55, distance - radius * 1.15) / distance;
-        placeStick(originX + x * follow, originY + y * follow);
-        x = offsetX + stickOffsetX - originX;
-        y = offsetY + stickOffsetY - originY;
-        distance = Math.hypot(x, y);
-      }
-      if (distance >= radius) stickRim = { x: originX + x, y: originY + y };
-    }
-    const strength = K.clamp((distance / radius - .08) / .92, 0, 1);
-    const scale = strength ? strength / distance : 0;
-    stickX = x * scale;
-    stickY = y * scale;
-    const knobScale = .62 * Math.min(1, radius / Math.max(radius, distance));
-    stickKnob.style.transform = `translate(${x * knobScale}px, ${y * knobScale}px)`;
+    if (event.pointerId === stickPointer) updateStick(event);
   });
   for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) {
     ui.arena.addEventListener(name, event => {

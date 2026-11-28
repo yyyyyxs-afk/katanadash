@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="title">
+  <title id="title">一闪</title>
+  <defs>
+    <linearGradient id="ink" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#22212a"/>
+      <stop offset=".7" stop-color="#090b10"/>
+      <stop offset="1" stop-color="#23141b"/>
+    </linearGradient>
+    <linearGradient id="seal" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#b54240"/>
+      <stop offset="1" stop-color="#722431"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#ink)" d="M0 0h512v512H0z"/>
+  <path fill="none" stroke="#d6a776" stroke-width="3" d="M53 32h406l21 21v406l-21 21H53l-21-21V53z"/>
+  <path fill="none" stroke="#81363b" stroke-width="2" d="M62 45h388l17 17v388l-17 17H62l-17-17V62z"/>
+  <path fill="none" stroke="#e5bb89" stroke-width="4" d="M73 53H54v21m385-21h19v21M54 438v21h19m385-21v21h-19"/>
+  <path fill="none" stroke="#cf7359" stroke-opacity=".38" stroke-width="2" d="M104 196a161 161 0 0 1 268-79M408 315a161 161 0 0 1-270 79"/>
+  <path fill="#401d23" d="M112 122l291-9-5 287-286 2z"/>
+  <path fill="url(#seal)" stroke="#d6765c" stroke-width="4" d="M116 113l278 2 2 281-282 1z"/>
+  <path fill="none" stroke="#e89574" stroke-width="2" d="M131 130l249-1 1 252-251 1z"/>
+  <g fill="#fae1b9">
+    <path d="m152 178 26-4 67-3 76-8 35 5 6 13-43 10-83 5-77 5-8-8z"/>
+    <path d="m182 223 10-6 25 16 1 13-13 3-22-16zm42 16 76-7 31 1 10 8-2 100-9 18-25-6-9-9 21-2 3-89-88 3-13-7z"/>
+    <path d="m170 242 14-2 13 10-2 88-7 20-12-5-7-11 5-68zm83 14 21 5-5 28-9 16-10 14-25 14-10-5 23-22 9-22z"/>
+    <path d="m259 287 12-5 23 15 14 16-6 12-15-4-11-15-17-7z"/>
+  </g>
+</svg>

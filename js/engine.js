@@ -20,14 +20,21 @@
   const dashIce = "#d8faff";
   const eliteAffixes = Object.keys(K.eliteAffixes);
   const dashGold = "#ffba68";
+  const heavyHalfArc = 115 * Math.PI / 360;
   const isDashEffect = type => type.startsWith("dash_") || type.startsWith("iai_") ||
-    type === "afterimage" || type === "speed_streak" || type === "arc";
+    type === "afterimage" || type === "speed_streak" || type === "draw_glint" || type === "arc";
 
   class Game {
-    constructor(weapon, difficulty, onChange) {
+    constructor(weapon, difficulty, onChange, { hero = "ronin_hero", seed, trial = null } = {}) {
       this.weapon = weapon;
       this.difficulty = difficulty;
       this.rules = K.difficulties[difficulty];
+      this.heroId = hero;
+      this.hero = K.heroes[hero];
+      this.seed = seed;
+      this.trial = trial;
+      this.rng = seed === undefined ? Math.random : K.createRng(seed ^ 0x9e3779b9);
+      this.rewardRng = seed === undefined ? Math.random : K.createRng(seed ^ 0x85ebca6b);
       this.onChange = onChange;
       this.blessings = new Map();
       this.schoolLevels = { flame: 0, thunder: 0, sakura: 0, edge: 0 };
@@ -89,17 +96,20 @@
       return base + Math.max(level, Math.round(base * .25 * level));
     }
     get maxCharges() { return this.level("double_dash") === 2 ? 2 : 1; }
-    get maxHealth() { return Math.max(1, this.rules.health - this.level("cursed_blade")); }
-    get maxShields() { return Math.max(0, this.rules.shields - this.level("glass_flash")); }
-    get dashCooldown() { return R.dashCooldown * (1 - .24 * this.level("glass_flash")) * (this.level("double_dash") ? .88 : 1); }
-    get damageScale() { return (1 + .28 * this.level("cursed_blade")) * (this.whetstone ? 1.22 : 1); }
+    get maxHealth() { return Math.max(1, this.rules.health + this.hero.hpDelta - this.level("cursed_blade")); }
+    get maxShields() { return Math.max(0, this.rules.shields + this.hero.shieldDelta - this.level("glass_flash")); }
+    get dashCooldown() { return R.dashCooldown * this.hero.dashCooldownScale * (1 - .24 * this.level("glass_flash")) * (this.level("double_dash") ? .88 : 1); }
+    get damageScale() {
+      return (1 + .28 * this.level("cursed_blade")) * (this.whetstone ? 1.22 : 1) *
+        (this.trial ? this.trial.affix.damage : 1);
+    }
     get shieldDelay() { return R.shieldDelay * (1 + .65 * this.level("blood_pact")) - [0, 1, 1.9][this.level("bracer")]; }
     get shieldInterval() { return R.shieldInterval * (1 + .65 * this.level("blood_pact")); }
     get reloadTime() { return R.reload * [1, .82, .68, .56][this.level("quick_reload")]; }
     get boltScale() { return [1, 1.16, 1.30][this.level("swift_bolt")]; }
-    get parryRadius() { return 26 + 4 * this.level("bell"); }
+    get parryRadius() { return 26 + this.hero.parryBonus + 4 * this.level("bell"); }
     get lowHealth() { return this.player.hp * 2 <= this.maxHealth; }
-    get bossMusic() { return this.wave === K.waves.length || Boolean(this.boss && this.boss.hp); }
+    get bossMusic() { return Boolean(this.boss && this.boss.hp); }
     get finalBossDown() { return !this.endless && this.wave === K.waves.length && this.boss && !this.boss.hp; }
 
     beginWave(awakening = "") {
@@ -107,6 +117,7 @@
       this.wave++;
       this.waveDamaged = false;
       this.stage = A.setStage(this.wave);
+      this.stageIndex = Math.floor((this.wave - 1) / 3) % 3;
       const depth = Math.max(0, this.wave - K.waves.length);
       this.enemyHp = this.rules.enemyHp * (1 + depth * .16);
       this.enemySpeed = this.rules.enemySpeed * Math.min(1.45, 1 + depth * .03);
@@ -140,7 +151,7 @@
       this.round = 0;
       this.rounds = depth ? this.endlessRounds(depth) : K.waves[this.wave - 1];
       this.beginRound();
-      K.audio.music(true, this.bossMusic);
+      K.audio.music(true, this.bossMusic, this.stageIndex);
       K.audio.play("wave");
       if (startingIntent) this.gainIntent(startingIntent, true);
       this.onChange("wave", awakening);
@@ -182,27 +193,36 @@
       const span = 9.3 + (Math.min(this.wave, K.waves.length) - 1) * .4;
       const spacing = .82 * (bossRound ? .5 : span / Math.max(1, groups - 1));
       const pace = this.rules.tempo / this.tempo;
+      const seeded = this.seed !== undefined;
+      // A seeded round's layout depends on the wave and round, even if players take different routes.
+      const layout = seeded ? {
+        rng: K.createRng(this.seed ^ Math.imul(this.wave * 4 + this.round, 0x27d4eb2d)),
+        origin: { x: 0, y: 0 }, props: A.props(this.wave)
+      } : null;
       let i = 0;
       for (const entry of entries) {
         const elite = entry === "elite";
         const type = elite ? "ronin" : entry;
-        const point = this.spawnPoint(type, elite);
+        const point = this.spawnPoint(type, elite, layout);
         const delay = (type === this.stage.boss ? 1.4 : .16 + Math.floor(i++ / 3) * spacing) * pace;
-        this.spawns.push({ ...point, type, elite, delay });
+        const affix = seeded && elite ? eliteAffixes[Math.floor(layout.rng() * eliteAffixes.length)] : undefined;
+        this.spawns.push({ ...point, type, elite, delay, affix });
       }
     }
 
-    spawnPoint(type, elite = false) {
-      const p = this.player;
+    spawnPoint(type, elite = false, layout = null) {
+      const p = layout ? layout.origin : this.player;
+      const props = layout ? layout.props : this.props;
+      const rng = layout ? layout.rng : this.rng;
       const r = K.enemies[type].r * (elite ? 1.18 : 1);
       let point;
       for (let attempt = 0; attempt < 64; attempt++) {
-        point = { x: p.x + random(-430, 430), y: p.y + random(-215, 215), r };
+        point = { x: p.x - 430 + rng() * 860, y: p.y - 215 + rng() * 430, r };
         A.move(point, 0, 0);
         if (K.dist(p, point) < (type === "boss" ? 230 : 180)) continue;
         if (this.spawns.some(other => K.dist(other, point) < other.r + r + 8)) continue;
-        if (this.enemies.some(other => other.hp > 0 && K.dist(other, point) < other.r + r + 8)) continue;
-        if (this.props.some(prop => prop.alive && K.dist(prop, point) < prop.r + r + 5)) continue;
+        if (!layout && this.enemies.some(other => other.hp > 0 && K.dist(other, point) < other.r + r + 8)) continue;
+        if (props.some(prop => prop.alive && K.dist(prop, point) < prop.r + r + 5)) continue;
         return point;
       }
       return point;
@@ -236,7 +256,7 @@
         }
         const varied = candidates.filter(id => !categories.has(lane(id)));
         if (varied.length) candidates = varied;
-        const id = candidates[Math.floor(Math.random() * candidates.length)];
+        const id = candidates[Math.floor(this.rewardRng() * candidates.length)];
         choices.push(id);
         categories.add(lane(id));
       }
@@ -314,7 +334,9 @@
       p.burst = this.level("sakura_burst");
       this.refill();
       p.ultimateDash = this.intent >= 100;
-      const color = p.ultimateDash ? dashGold : dashIce;
+      const color = p.ultimateDash ? dashGold : this.hero.color;
+      p.dashStartX = p.x;
+      p.dashStartY = p.y;
       this.effect("dash_burst", p.x, p.y, .24, 42, color, p.face);
       if (p.ultimateDash) this.effect("arc", p.x + p.dx * 8, p.y + p.dy * 8, .12, 44, color, p.face);
       this.freeze(p, 100, !p.ultimateDash);
@@ -328,11 +350,13 @@
         this.iaiKills = 0;
         this.intent = this.intentBurst = 0;
         this.intentIdle = 0;
-        p.dashStartX = p.x;
-        p.dashStartY = p.y;
         this.ultimateSlash();
         K.audio.play("ultimate");
       } else {
+        this.effect("draw_glint", p.x - p.dy * 8, p.y + p.dx * 8 + 5, .21, 19, color, p.face);
+        if (this.heroId === "ronin_hero") {
+          p.drawLine = this.effect("dash_ichimonji", p.x, p.y, .35, 0, color, p.face);
+        }
         K.audio.play("dash");
       }
     }
@@ -353,10 +377,11 @@
       }
     }
 
-    gainIntent(amount, fixed = false) {
+    gainIntent(amount, fixed = false, extra = 0) {
       const previous = this.intent;
       const gourd = this.lowHealth ? [1, 1.25, 1.45][this.level("gourd")] : 1;
-      this.intent = Math.min(100, previous + (fixed ? amount : amount * (1 + .25 * this.level("glass_flash")) * gourd));
+      this.intent = Math.min(100, previous + extra +
+        (fixed ? amount : amount * this.hero.intentBonus * (1 + .25 * this.level("glass_flash")) * gourd));
       this.intentIdle = 0;
       if (previous < 100 && this.intent === 100) {
         const p = this.player;
@@ -493,13 +518,15 @@
       if (this.parries === 20) this.onChange("seal", "parry_master");
       if (this.parryChain === 4) this.onChange("seal", "parry_chain4");
       this.parryChainTimer = 1.8;
-      this.gainIntent(26 + 4 * this.level("bell"));
+      const trialParry = this.trial ? this.trial.affix.parry : 1;
+      this.gainIntent((26 + 4 * this.level("bell")) * trialParry, false,
+        this.heroId === "kunoichi" && this.parryChain > 1 ? 5 : 0);
       if (this.awakened("thunder")) {
         this.gainIntent(14, true);
         const targets = this.enemies.filter(e => e.hp > 0);
         const strikes = Math.min(2, targets.length);
         for (let i = 0; i < strikes; i++) {
-          const [e] = targets.splice(Math.floor(Math.random() * targets.length), 1);
+          const [e] = targets.splice(Math.floor(this.rng() * targets.length), 1);
           this.effect("bolt", e.x, e.y, .34, 35, "#e4caff");
           this.damage(e, 58, shot, 0, "thunder");
           e.stun = Math.max(e.stun, 1);
@@ -558,7 +585,13 @@
         const damage = R.dashDamage * this.damageScale * (p.ultimateDash ? 1 + .25 * this.level("blood_pact") : 1);
         this.slashEnemy(e, e.type === "shield_oni" ? this.backstab(e, damage) : damage, 235, source);
         if (this.awakened("flame")) this.flameAwakening(e);
-        if (!p.ultimateDash) this.effect("arc", e.x, e.y, .13, 37, dashIce, p.face);
+        if (!p.ultimateDash) {
+          if (this.heroId === "ronin_hero" && e.hp > 0) {
+            this.effect("dash_mark", e.x, e.y, .18, e.r, dashIce, p.face - .65);
+          } else {
+            this.effect("arc", e.x, e.y, .13, 37, this.hero.color, p.face);
+          }
+        }
       }
       for (const prop of this.props) {
         if (prop.alive && !p.struck.has(prop) && reach(prop, p.r + prop.r + 7)) {
@@ -566,6 +599,39 @@
           this.activate(prop, true);
         }
       }
+    }
+
+    finishDraw() {
+      const p = this.player;
+      const color = this.hero.color;
+      const scale = this.damageScale;
+      if (this.heroId === "ronin_hero") {
+        const targets = this.enemies.filter(e => e.hp > 0 && p.struck.has(e));
+        for (const e of targets) {
+          this.effect("dash_sever", e.x, e.y, .32, e.r + 19, "#fff1eb", p.face - .72);
+          this.slashEnemy(e, 14 * scale, 88, "dash");
+        }
+        K.audio.play("sheathe");
+        return;
+      }
+      const heavy = this.heroId === "oni_samurai";
+      const radius = heavy ? 108 : 78;
+      const targets = this.enemies.filter(e => e.hp > 0 && K.dist(p, e) <= radius &&
+        (!heavy || Math.abs(angleDelta(p.face, angle(p, e))) <= heavyHalfArc) &&
+        A.trace(p.x, p.y, e.x, e.y) === 1);
+      for (const e of targets) {
+        let damage = (heavy ? 30 : 22) * scale;
+        if (e.type === "shield_oni") {
+          if (heavy) {
+            e.stage = "idle";
+            e.stun = Math.max(e.stun, .9);
+          } else damage = this.backstab(e, damage, 1);
+        }
+        this.slashEnemy(e, damage, heavy ? 365 : 135, "dash");
+      }
+      this.effect(heavy ? "dash_heavy" : "dash_cross", p.x, p.y, heavy ? .36 : .28, radius, color, p.face);
+      if (heavy) this.shake = Math.max(this.shake, 6);
+      K.audio.play(heavy ? "heavy_slash" : "cross_slash");
     }
 
     slashEnemy(e, damage, force, source) {
@@ -628,12 +694,28 @@
         }
         if (this.phase !== "battle") return true;
         p.dash = Math.max(0, p.dash - elapsed);
-        const color = p.ultimateDash ? dashGold : dashIce;
+        const color = p.ultimateDash ? dashGold : this.hero.color;
+        if (!p.ultimateDash && this.heroId === "ronin_hero") {
+          const dx = p.x - p.dashStartX;
+          const dy = p.y - p.dashStartY;
+          p.drawLine.radius = Math.hypot(dx, dy);
+          p.drawLine.direction = Math.atan2(dy, dx);
+          p.drawLine.life = .35;
+        }
         if (p.dashTrail <= elapsed) {
           const sample = p.dashTrail / elapsed;
           const x = startX + (p.x - startX) * sample;
           const y = startY + (p.y - startY) * sample;
-          this.effect("afterimage", x, y, .135, 0, color, p.face).ultimateDash = p.ultimateDash;
+          const ghost = this.effect("afterimage", x, y, .135, 0, color, p.face);
+          ghost.ultimateDash = p.ultimateDash;
+          ghost.hero = this.heroId;
+          if (!p.ultimateDash && this.heroId === "kunoichi") {
+            const echo = this.effect("afterimage", x + p.dy * 8, y - p.dx * 8, .11, 0, "#f3578f", p.face);
+            echo.hero = this.heroId;
+          }
+          if (!p.ultimateDash && this.heroId === "oni_samurai") {
+            this.effect("dash_embers", x - p.dx * 27, y - p.dy * 27 + 9, .23, 23, color, p.face);
+          }
           this.effect("speed_streak", x, y, .12, 48, color, p.face);
           if (p.ultimateDash) this.effect("arc", x + p.dx * 13, y + p.dy * 13, .08, 39, color, p.face);
           p.dashTrail += dashTrailInterval;
@@ -661,13 +743,15 @@
             K.audio.play("ultimateEnd");
             return true;
           }
+          this.finishDraw();
           if (this.bufferedDash(input)) return true;
         }
       } else if (p.moving) {
         p.face = Math.atan2(input.y, input.x);
         p.stride += dt * 14;
         const wind = this.windTimer > 0 ? [1, 1.14, 1.22, 1.30][this.level("wind_step")] : 1;
-        const speed = R.speed * [1, 1.10, 1.18][this.level("geta")] * wind;
+        const speed = R.speed * this.hero.speedScale * [1, 1.10, 1.18][this.level("geta")] * wind *
+          (this.trial ? this.trial.affix.speed : 1);
         A.move(p, input.x * speed * dt, input.y * speed * dt);
       }
       this.updateScarf(dt);
@@ -713,10 +797,10 @@
       if (!p.hp) this.finish("loss");
     }
 
-    backstab(e, amount) {
-      this.gainIntent(12);
+    backstab(e, amount, multiplier = 1.6) {
+      this.gainIntent(12, false, this.heroId === "kunoichi" ? 5 : 0);
       this.effect("text", e.x, e.y - e.r - 12, .68, 0, "#ffd398", 0, "背刺!");
-      return amount * 1.6;
+      return amount * multiplier;
     }
 
     damage(e, amount, origin, force = 0, source = "player") {
@@ -752,7 +836,7 @@
       if (e === this.boss && !this.endless) this.onChange("bossSlain", e.type);
       if (e === this.boss && !this.finalBossDown) {
         this.boss = null;
-        K.audio.music(true, this.bossMusic);
+        K.audio.music(true, this.bossMusic, this.stageIndex);
       }
       if (source === "enemy") return;
       this.kills++;
@@ -769,7 +853,7 @@
         }
       }
       const chain = this.level("chain_blast");
-      if (chain && Math.random() < [0, .25, .38, .50][chain]) this.chainBursts.push(e);
+      if (chain && this.rng() < [0, .25, .38, .50][chain]) this.chainBursts.push(e);
     }
 
     effect(type, x, y, life, radius, color, direction = 0, text = "") {
@@ -899,7 +983,7 @@
         zone.timer -= zone.hostile && !split && this.bulletTime ? dt * .48 : dt;
         if (zone.timer > 0) continue;
         if (split) {
-          const offset = random(0, TAU);
+          const offset = this.rng() * TAU;
           for (let i = 0; i < 6; i++) this.hostile(zone, offset + i * TAU / 6, 315, "orb");
           this.effect("ring", zone.x, zone.y, .34, zone.radius, K.eliteAffixes.split.color);
           continue;
@@ -1083,19 +1167,19 @@
     spawnEnemy(spawn) {
       const base = K.enemies[spawn.type];
       const hp = base.hp * this.enemyHp * (spawn.elite ? 1.85 : 1);
-      const affix = spawn.elite ? eliteAffixes[Math.floor(Math.random() * eliteAffixes.length)] : "";
+      const affix = spawn.elite ? (spawn.affix ?? eliteAffixes[Math.floor(this.rng() * eliteAffixes.length)]) : "";
       const attackRate = affix === "swift" ? 1.25 : 1;
       const e = {
         ...spawn, hp, maxHp: hp, affix, attackRate, speed: base.speed * this.enemySpeed * attackRate, color: base.color,
         face: angle(spawn, this.player), turn: 0, vx: 0, vy: 0,
-        cooldown: (spawn.type === "shadow_ninja" ? random(1.5, 3.2) : random(.35, 1.2)) / (this.tempo * attackRate),
+        cooldown: (spawn.type === "shadow_ninja" ? 1.5 + this.rng() * 1.7 : .35 + this.rng() * .85) / (this.tempo * attackRate),
         hitFlash: 0, stun: 0, frozen: 0, flameHit: 0, infernoUntil: 0, marks: 0, attack: 0, wind: 0, windTotal: 0,
         stage: "idle", combo: 0, aim: 0, rushHit: false, stride: 0, waypoint: null, enraged: false
       };
       this.enemies.push(e);
       if (e.type === this.stage.boss) {
         this.boss = e;
-        K.audio.music(true, true);
+        K.audio.music(true, true, this.stageIndex);
         K.audio.play(e.type === "hime" ? "gale" : "thunder");
         this.onChange("boss");
       }
@@ -1191,7 +1275,7 @@
           e.stage = "sakura_fan";
           e.wind = e.windTotal = .5;
         } else {
-          const start = random(0, TAU);
+          const start = this.rng() * TAU;
           let destination;
           for (const radius of [215, 165, 275]) {
             for (let i = 0; i < 24; i++) {
@@ -1497,7 +1581,7 @@
           fx.life = .24;
         }
       }
-      K.audio.music(false, false);
+      K.audio.music(false, false, this.stageIndex);
       if (result === "win" || result === "blessing") {
         if (!this.waveDamaged && (this.wave === 3 || this.wave === 6 || this.wave === 9)) {
           this.onChange("seal", "unscathed_boss");
@@ -1576,7 +1660,7 @@
           if (prop) this.effect("ring", prop.x, prop.y, .45, 39, "#ffd186");
           this.beginRound();
           this.onChange("reinforcement");
-        } else if (!this.enemies.length) this.finish("blessing");
+        } else if (!this.enemies.length && !p.dashRecover) this.finish("blessing");
       }
     }
   }
@@ -1730,7 +1814,7 @@
     ctx.restore();
   }
 
-  function scarf(ctx, p) {
+  function scarf(ctx, p, color) {
     const tip = p.scarf[p.scarf.length - 1];
     const beforeTip = p.scarf[p.scarf.length - 2];
     ctx.save();
@@ -1746,7 +1830,7 @@
     ctx.strokeStyle = "#311521";
     ctx.stroke();
     ctx.lineWidth = 4.8;
-    ctx.strokeStyle = "#d3444c";
+    ctx.strokeStyle = color;
     ctx.stroke();
     const dx = tip.x - beforeTip.x;
     const dy = tip.y - beforeTip.y;
@@ -1755,7 +1839,7 @@
     const dir = Math.atan2(dy, dx);
     ctx.translate(x, y);
     ctx.rotate(dir);
-    shape(ctx, "#e25351", -2, -2.4, Math.hypot(dx, dy) * .62, .6, -2, 2.4);
+    shape(ctx, color, -2, -2.4, Math.hypot(dx, dy) * .62, .6, -2, 2.4);
     ctx.restore();
   }
 
@@ -1795,17 +1879,75 @@
     shape(ctx, edge, front - 6, toe + 1, front + 1, toe + 1, front + 3, toe + 3, front - 4, toe + 4);
   }
 
-  function slideWeapon(ctx, direction, strength, hot) {
+  function slideWeapon(ctx, direction, strength, hot, hero) {
     ctx.save();
     ctx.globalAlpha *= strength;
     ctx.translate(Math.cos(direction) * 8, 8 + Math.sin(direction) * 8);
     ctx.rotate(direction - .06);
+    if (hero === "oni_samurai") {
+      ctx.scale(1.24, 1.45);
+      hot = true;
+    } else if (hero === "kunoichi") {
+      ctx.scale(.78, .85);
+      shape(ctx, "#dd6eab", -34, -12, -6, -9, 7, -2, 0, 0, -21, -7);
+      shape(ctx, "#fbe4ff", -34, -12, -8, -8, 3, -3, -16, -7);
+    }
     shape(ctx, "#1b1726", -37, 4, -6, -2, 8, -2, 10, 1, -5, 3, -33, 7);
     shape(ctx, hot ? "#a73230" : "#416a85", -51, 7, -23, 1, -6, -2, -6, 2, -35, 7);
     shape(ctx, hot ? "#ffe3a3" : dashIce, -47, 7, -22, 3, -6, 0, -9, 2, -34, 6);
     shape(ctx, "#e2ad71", -7, -4, -4, -4, -4, 4, -7, 4);
     oval(ctx, 1, .2, 4.5, 3.2, "#efbe94");
     ctx.restore();
+  }
+
+  function heroArmor(ctx, hero, edge, ghost = false) {
+    if (hero === "kunoichi") {
+      shape(ctx, "#21152e", -8, -10, 6, -10, 9, -3, 5, 5, 10, 10, -9, 11, -5, 3, -10, -5);
+      shape(ctx, edge, -8, -10, -3, -9, 4, 4, 7, 5, -5, 6, -3, 1);
+      shape(ctx, ghost ? edge : "#9e355f", -7, 3, 6, 2, 7, 6, -7, 7);
+      shape(ctx, "#4f315b", -8, -7, -13, 0, -10, 3, -5, -2);
+      shape(ctx, "#4f315b", 6, -8, 12, -1, 10, 3, 4, -1);
+    } else {
+      shape(ctx, "#411923", -12, -10, 12, -10, 15, 7, 9, 13, -8, 13, -15, 7);
+      shape(ctx, ghost ? edge : "#a23131", -10, -8, 10, -8, 12, 5, 7, 10, -7, 10, -12, 5);
+      for (const side of [-1, 1]) {
+        ctx.save();
+        ctx.scale(side, 1);
+        shape(ctx, edge, 8, -10, 17, -11, 21, -5, 19, 6, 10, 4, 7, -3);
+        shape(ctx, "#8f262d", 10, -8, 17, -9, 19, -4, 17, 3, 11, 1);
+        shape(ctx, edge, 10, -3, 19, -4, 18, -2, 11, -1);
+        ctx.restore();
+      }
+      shape(ctx, edge, -10, 6, 10, 6, 8, 8, -8, 8);
+      shape(ctx, "#ffe0a3", 0, 4, 3, 7, 0, 10, -3, 7);
+    }
+  }
+
+  function heroHead(ctx, hero, edge, wave) {
+    if (hero === "kunoichi") {
+      shape(ctx, "#21142c", -4, -23, -12, -28, -22, -24 + wave, -27, -16 + wave, -17, -20 + wave, -9, -19);
+      shape(ctx, edge, -9, -24, -16, -24, -30, -19 + wave, -36, -20 + wave, -30, -15 + wave, -17, -19);
+      oval(ctx, 0, -14, 10, 10, "#22182e");
+      shape(ctx, "#dbabac", -7, -15, 7, -16, 10, -12, 5, -8, -7, -9, -9, -13);
+      shape(ctx, "#4e285b", -10, -15, -6, -23, 4, -24, 9, -19, 2, -18, -3, -13, -5, -17);
+      shape(ctx, "#b7345f", -8, -11, 0, -10, 10, -13, 8, -7, 2, -4, -6, -6);
+      shape(ctx, "#913bba", -5, -14, -1, -13, -2, -11, -5, -12);
+      shape(ctx, edge, 2, -13, 8, -15, 6, -12, 3, -11);
+    } else {
+      for (const side of [-1, 1]) {
+        ctx.save();
+        ctx.scale(side, 1);
+        shape(ctx, edge, 6, -19, 11, -25, 12, -32, 17, -27, 16, -20, 11, -15);
+        shape(ctx, "#ffe0a3", 11, -24, 12, -31, 14, -28, 13, -23);
+        ctx.restore();
+      }
+      shape(ctx, "#181924", -13, -18, -8, -25, 7, -25, 13, -18, 15, -8, 8, -10, -8, -10, -15, -8);
+      shape(ctx, "#674752", -12, -18, -7, -23, 7, -23, 12, -18, 0, -20);
+      shape(ctx, "#34212a", -10, -16, 10, -16, 10, -9, 5, -3, -4, -3, -10, -9);
+      shape(ctx, edge, -8, -14, -2, -13, -2, -11, -7, -12);
+      shape(ctx, edge, 2, -13, 8, -14, 7, -12, 2, -11);
+      shape(ctx, "#d9b197", -6, -9, -3, -6, -2, -8, 3, -8, 5, -6, 7, -10, 6, -5, -5, -5);
+    }
   }
 
   function samurai(ctx, p, game, time) {
@@ -1838,17 +1980,20 @@
     ctx.save();
     const crouch = p.dash ? 1 : p.dashRecover ** 2 * (3 - 2 * p.dashRecover);
     const direction = crouch ? Math.atan2(p.dy, p.dx) : p.face;
+    const hero = game.heroId;
+    const ronin = hero === "ronin_hero";
+    const edge = hero === "oni_samurai" ? "#e2ae60" : "#d56cb2";
     if (p.inv > 0 && !crouch) ctx.globalAlpha = .62 + .38 * Math.abs(Math.cos(time * 26));
-    if (crouch < 1) {
+    if (crouch < 1 && hero !== "kunoichi") {
       ctx.save();
       ctx.globalAlpha *= 1 - crouch;
-      scarf(ctx, p);
+      scarf(ctx, p, game.hero.cloth);
       ctx.restore();
     }
-    if (crouch) {
+    if (crouch && hero !== "kunoichi") {
       ctx.save();
       ctx.globalAlpha *= crouch;
-      slideScarf(ctx, direction, Math.sin(time * 36) * 4, p.ultimateDash ? "#df4439" : "#cf394b");
+      slideScarf(ctx, direction, Math.sin(time * 36) * 4, p.ultimateDash ? "#df4439" : game.hero.cloth);
       ctx.restore();
     }
     if (game.weapon === "slash" && crouch < 1) {
@@ -1863,18 +2008,20 @@
     const step = p.moving ? Math.sin(p.stride) * 2.6 : 0;
     ctx.save();
     slidePose(ctx, direction, crouch);
-    if (crouch) slideLegs(ctx, direction, crouch, "#17202d", "#314765", "#92b2ca");
+    if (crouch) slideLegs(ctx, direction, crouch, "#17202d", ronin ? "#314765" : "#3a2545", ronin ? "#92b2ca" : edge);
     else {
       oval(ctx, -6, 9 + step, 4.3, 6, "#1c2330", .2);
       oval(ctx, 6, 9 - step, 4.3, 6, "#1c2330", -.2);
     }
-    shape(ctx, "#91adc9", -8, -10, 8, -10, 15, 7, 7, 12, -11, 9, -15, 0);
-    shape(ctx, "#263b59", -7, -9, 7, -8, 13, 7, 6, 10, -11, 7, -13, 0);
-    shape(ctx, "#527599", -10, -6, -5, -8, 1, 1, 6, -8, 9, -4, 4, 5, -2, 6);
-    shape(ctx, "#1a273e", -12, 3, -4, 4, -7, 8, -11, 7);
-    shape(ctx, "#b63340", -9, 3, 8, 2, 10, 5, -8, 7);
-    shape(ctx, "#f3b865", -8, 3, 8, 2, 8, 3, -8, 4);
-    shape(ctx, "#ffd68e", 1, 3, 4, 4.5, 1.5, 6, -1, 4.5);
+    if (ronin) {
+      shape(ctx, "#91adc9", -8, -10, 8, -10, 15, 7, 7, 12, -11, 9, -15, 0);
+      shape(ctx, "#263b59", -7, -9, 7, -8, 13, 7, 6, 10, -11, 7, -13, 0);
+      shape(ctx, "#527599", -10, -6, -5, -8, 1, 1, 6, -8, 9, -4, 4, 5, -2, 6);
+      shape(ctx, "#1a273e", -12, 3, -4, 4, -7, 8, -11, 7);
+      shape(ctx, "#b63340", -9, 3, 8, 2, 10, 5, -8, 7);
+      shape(ctx, "#f3b865", -8, 3, 8, 2, 8, 3, -8, 4);
+      shape(ctx, "#ffd68e", 1, 3, 4, 4.5, 1.5, 6, -1, 4.5);
+    } else heroArmor(ctx, hero, edge);
     ctx.restore();
     if (crouch < 1) {
       ctx.save();
@@ -1882,9 +2029,27 @@
       heldWeapon(ctx, p, game.weapon);
       ctx.restore();
     }
-    if (crouch) slideWeapon(ctx, direction, crouch, p.ultimateDash);
+    if (crouch) slideWeapon(ctx, direction, crouch, p.ultimateDash, hero);
     slidePose(ctx, direction, crouch);
     ctx.translate(0, 1.7 * crouch);
+    if (ronin) roninHead(ctx, p.ultimateDash, crouch, direction, time);
+    else heroHead(ctx, hero, edge, Math.sin(time * (crouch ? 32 : 11)) * (crouch ? 5 : 2));
+    ctx.restore();
+    const capacity = game.capacity;
+    const gap = capacity > 12 ? 3.8 : 5;
+    for (let i = 0; i < capacity; i++) {
+      oval(ctx, (i - (capacity - 1) / 2) * gap, 20, 1.45, 1.45, i < p.ammo ? "#ffdc8e" : "#57505a");
+    }
+    if (p.reload > 0) {
+      ctx.fillStyle = "#443343";
+      ctx.fillRect(-20, 25, 40, 2);
+      ctx.fillStyle = "#f8b281";
+      ctx.fillRect(-20, 25, 40 * (1 - p.reload / game.reloadTime), 2);
+    }
+    ctx.restore();
+  }
+
+  function roninHead(ctx, ultimate, crouch, direction, time) {
     oval(ctx, 0, -11, 10, 8, "#deb081");
     ctx.fillStyle = "#e2464b";
     ctx.fillRect(-8, -8, 17, 3);
@@ -1907,9 +2072,9 @@
     if (crouch) {
       ctx.save();
       ctx.globalAlpha *= crouch;
-      shape(ctx, p.ultimateDash ? "#fd9b4d" : "#92e7ed", -19, -15, 4, -15.2, 21, -16.6, 14, -13.2, -10, -13);
+      shape(ctx, ultimate ? "#fd9b4d" : "#92e7ed", -19, -15, 4, -15.2, 21, -16.6, 14, -13.2, -10, -13);
       shape(ctx, "#fff6d6", -17, -14.9, 7, -14.9, 20, -16.4, 13, -14.3, -8, -13.9);
-      const eye = p.ultimateDash ? "#ffbd69" : dashIce;
+      const eye = ultimate ? "#ffbd69" : dashIce;
       shape(ctx, eye, -3, -11.6, 1.4, -11.3, 1, -10, -1, -10.2);
       shape(ctx, eye, 4, -11.3, 9, -12.4, 7, -10.1, 4.4, -10);
       ctx.restore();
@@ -1921,19 +2086,6 @@
       oval(ctx, -3.5 + eyeOffset, -11, 1.35, eyeHeight, "#1a1421");
       oval(ctx, 3.5 + eyeOffset, -11, 1.35, eyeHeight, "#1a1421");
     }
-    ctx.restore();
-    const capacity = game.capacity;
-    const gap = capacity > 12 ? 3.8 : 5;
-    for (let i = 0; i < capacity; i++) {
-      oval(ctx, (i - (capacity - 1) / 2) * gap, 20, 1.45, 1.45, i < p.ammo ? "#ffdc8e" : "#57505a");
-    }
-    if (p.reload > 0) {
-      ctx.fillStyle = "#443343";
-      ctx.fillRect(-20, 25, 40, 2);
-      ctx.fillStyle = "#f8b281";
-      ctx.fillRect(-20, 25, 40 * (1 - p.reload / game.reloadTime), 2);
-    }
-    ctx.restore();
   }
 
   function ironShield(ctx, e) {
@@ -2322,9 +2474,9 @@
     ctx.stroke();
   }
 
-  function bladeTrace(ctx, start, end, width, core) {
+  function bladeTrace(ctx, start, end, width, core, edge = "#ab413f") {
     const length = end - start;
-    shape(ctx, "#ab413f", start, 0, start + length * .22, -width, end, 0, end - length * .21, width);
+    shape(ctx, edge, start, 0, start + length * .22, -width, end, 0, end - length * .21, width);
     shape(ctx, core, start, 0, start + length * .29, -width * .29, end, 0, end - length * .19, width * .36);
   }
 
@@ -2340,6 +2492,16 @@
   function dashGhost(ctx, fx, t) {
     const hot = fx.ultimateDash;
     ctx.globalAlpha = (1 - t) ** 1.55 * (hot ? .49 : .61);
+    if (fx.hero !== "ronin_hero") {
+      const heavy = fx.hero === "oni_samurai";
+      const edge = hot ? "#ff934d" : fx.color;
+      if (heavy) slideScarf(ctx, fx.direction, Math.sin(t * 5) * 4, "#b03236");
+      slidePose(ctx, fx.direction, 1);
+      slideLegs(ctx, fx.direction, 1, "#281932", heavy ? "#8c292a" : "#633381", edge);
+      heroArmor(ctx, fx.hero, edge, true);
+      heroHead(ctx, fx.hero, edge, Math.sin(t * 5) * 5);
+      return;
+    }
     slideScarf(ctx, fx.direction, Math.sin(fx.x * .08 + fx.y * .06 + t * 3) * 4, hot ? "#ac3831" : "#465887");
     slidePose(ctx, fx.direction, 1);
     const ink = hot ? "#821f2b" : "#202440";
@@ -2386,7 +2548,8 @@
     const shift = fx.radius * t * .42;
     const wind = ctx.createLinearGradient(-fx.radius - shift, 0, 8 - shift, 0);
     wind.addColorStop(0, "#10121b00");
-    wind.addColorStop(.64, fx.color === dashGold ? "#d64e43b5" : "#7ed4f5a3");
+    const edge = fx.color === dashGold ? "#d64e43b5" : fx.color === dashIce ? "#7ed4f5a3" : `${fx.color}a3`;
+    wind.addColorStop(.64, edge);
     wind.addColorStop(1, fx.color);
     for (let i = -1; i <= 1; i++) {
       const y = i * (9 + t * 7) + 4;
@@ -2587,6 +2750,46 @@
       } else if (fx.type === "arc") {
         ctx.rotate(fx.direction);
         thrustArc(ctx, r, t, fx.color);
+      } else if (fx.type === "draw_glint") {
+        ctx.rotate(fx.direction - .65);
+        bladeTrace(ctx, -r * .6, r, 4 * (1 - t), "#fbffff", fx.color);
+        ctx.rotate(Math.PI / 2);
+        bladeTrace(ctx, -r * .55, r * .55, 3 * (1 - t), "#fbffff", fx.color);
+      } else if (fx.type === "dash_ichimonji" && r > 0) {
+        ctx.rotate(fx.direction);
+        bladeTrace(ctx, 0, r, 8 * (1 - t), "#a7d9e4", "#111f2a");
+        bladeTrace(ctx, 0, r * 1.03, 2.6 * (1 - t), "#f3ffff", "#6bb4c6");
+        for (const side of [-1, 1]) {
+          ctx.strokeStyle = "#a6ccd8";
+          ctx.lineWidth = .65;
+          ctx.beginPath();
+          ctx.moveTo(r * .12, side * 3.4);
+          ctx.lineTo(r * .91, side * 1.3);
+          ctx.stroke();
+        }
+      } else if (fx.type === "dash_mark" || fx.type === "dash_sever") {
+        const sever = fx.type === "dash_sever";
+        ctx.rotate(fx.direction);
+        bladeTrace(ctx, -r, r, (sever ? 8 : 2) * (1 - t), fx.color, sever ? "#db5060" : "#3f788b");
+        if (sever) bladeStar(ctx, r * .55 * (1 - t), fx.color);
+      } else if (fx.type === "dash_cross") {
+        ctx.rotate(fx.direction + Math.PI / 4);
+        const reach = r * Math.min(1, .48 + t * 5);
+        bladeTrace(ctx, -reach, reach, 9 * (1 - t), "#f3d2ff", "#9b4fdf");
+        ctx.rotate(Math.PI / 2);
+        bladeTrace(ctx, -reach, reach, 8 * (1 - t), "#ffe1ef", "#df397d");
+      } else if (fx.type === "dash_heavy") {
+        ctx.rotate(fx.direction);
+        const reach = r * Math.min(1, .57 + t * 5);
+        moonRibbon(ctx, reach, 33 * (1 - t), -heavyHalfArc, heavyHalfArc, "#cf372b");
+        moonRibbon(ctx, reach, 8 * (1 - t), -heavyHalfArc, heavyHalfArc, "#ffd481");
+      } else if (fx.type === "dash_embers") {
+        ctx.rotate(fx.direction);
+        for (let i = 0; i < 4; i++) {
+          const x = -r * t * (1 + i * .22);
+          const y = (i - 1.5) * (3 + t * 7);
+          shape(ctx, i % 2 ? "#f25b34" : "#ffcf77", x - 7, y + 2, x, y - 1, x + 2, y, x, y + 1);
+        }
       } else if (fx.type === "ninja_arc") {
         ctx.rotate(fx.direction);
         crescent(ctx, r * (1 + t * .16), "#d83050", .44);

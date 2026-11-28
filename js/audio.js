@@ -6,9 +6,13 @@ window.Katana = window.Katana || {};
   let muted = false;
   let playing = false;
   let boss = false;
+  let stage = 0;
   let beat = 0;
-  const scale = [220, 261.63, 293.66, 329.63, 392];
-  const melody = [0, 2, -1, 4, 3, 2, -1, 1, 0, -1, 3, 4, 2, 1, -1, 2];
+  const scores = [
+    { scale: [220, 246.94, 261.63, 329.63, 349.23], phrase: [0, -1, 2, 3, 4, -1, 3, 2, 1, -1, 2, 4, 3, 2, 1, 0], step: .235 },
+    { scale: [261.63, 277.18, 349.23, 392, 415.30], phrase: [4, 2, -1, 1, 0, 1, 3, -1, 4, 3, 2, -1, 1, 0, 2, 1], step: .177 },
+    { scale: [130.81, 155.56, 174.61, 196, 233.08], phrase: [0, -1, 0, 3, 1, -1, 0, -1, 2, 3, 4, -1, 3, 1, 0, -1], step: .216 }
+  ];
 
   function tone(at, frequency, end, length, volume, type = "sine") {
     const voice = context.createOscillator();
@@ -78,7 +82,23 @@ window.Katana = window.Katana || {};
       tone(t, 132, 27, .25, .26);
       brush(t, 1950, .16, .19);
     },
-    sheathe(t) { tone(t, 2860, 2350, .17, .11); tone(t + .025, 3970, 3700, .12, .05); },
+    sheathe(t) {
+      brush(t, 8700, .027, .13);
+      tone(t, 2860, 2350, .17, .11, "triangle");
+      tone(t + .025, 3970, 3700, .12, .07);
+    },
+    cross_slash(t) {
+      brush(t, 8100, .07, .18);
+      tone(t, 1620, 410, .09, .11, "triangle");
+      brush(t + .046, 10600, .082, .20);
+      tone(t + .046, 2240, 630, .11, .12, "triangle");
+    },
+    heavy_slash(t) {
+      brush(t, 2850, .22, .28);
+      tone(t, 176, 43, .29, .24, "triangle");
+      tone(t + .034, 88, 27, .32, .29);
+      brush(t + .04, 610, .25, .18);
+    },
     clang(t) { brush(t, 6300, .065, .15); tone(t, 2490, 1840, .13, .12, "triangle"); },
     kunai(t) { tone(t, 740, 310, .075, .09, "triangle"); },
     slash(t) { brush(t, 3300, .18, .17); tone(t, 470, 145, .15, .09); },
@@ -108,7 +128,7 @@ window.Katana = window.Katana || {};
     },
     cart(t) { brush(t, 1300, .25, .28); tone(t, 250, 75, .17, .13, "square"); },
     hurt(t) { tone(t, 190, 57, .23, .2, "triangle"); },
-    wave(t) { scale.slice(0, 4).forEach((note, i) => tone(t + i * .08, note * 2, note * 2, .23, .1, "triangle")); }
+    wave(t) { scores[stage].scale.slice(0, 4).forEach((note, i) => tone(t + i * .08, note * 2, note * 2, .23, .1, "triangle")); }
   };
 
   window.Katana.audio = {
@@ -134,13 +154,14 @@ window.Katana = window.Katana || {};
       if (hidden) context.suspend().catch(() => {});
       else this.unlock();
     },
-    music(active, bossFight) {
-      if (active !== playing || bossFight !== boss) {
+    music(active, bossFight, stageIndex = stage) {
+      if (active !== playing || bossFight !== boss || stageIndex !== stage) {
         nextBeat = undefined;
-        if (bossFight !== boss) beat = 0;
+        if (bossFight !== boss || stageIndex !== stage) beat = 0;
       }
       playing = active;
       boss = bossFight;
+      stage = stageIndex;
     },
     play(name, step = 1) {
       if (context && context.state === "running" && !muted) sounds[name](context.currentTime, step);
@@ -148,18 +169,32 @@ window.Katana = window.Katana || {};
     tick() {
       if (!playing || !context || context.state !== "running" || muted) return;
       const now = context.currentTime;
+      const { scale, phrase, step } = scores[stage];
       if (nextBeat === undefined || nextBeat < now - .1) nextBeat = now;
       while (nextBeat <= now + .055) {
-        const note = melody[beat % melody.length];
+        const note = phrase[beat % phrase.length];
         if (note >= 0) {
-          const pitch = scale[note] * 2;
-          tone(nextBeat, pitch, pitch * .997, .23, .045, "triangle");
+          const pitch = scale[note] * (stage === 0 ? 2 : 1);
+          if (stage === 0) {
+            tone(nextBeat, pitch, pitch * .997, .21, .048, "triangle");
+            tone(nextBeat, pitch * 2, pitch * 1.99, .055, .018);
+          } else if (stage === 1) {
+            tone(nextBeat, pitch * .97, pitch, .19, .054);
+            brush(nextBeat, pitch * 3, .13, .034);
+          } else {
+            tone(nextBeat, pitch, pitch * .986, .26, .055, "triangle");
+          }
         }
-        if (beat % 4 === 0) tone(nextBeat, 106, 46, .19, boss ? .15 : .075);
-        if (boss && beat % 2 === 1) brush(nextBeat, 1200, .09, .12);
+        if (stage === 1 && beat % 4 === 2) brush(nextBeat, 1480, .105, .065);
+        if (stage === 2 && beat % 4 !== 3) tone(nextBeat, 103, 34, .24, beat % 4 === 0 ? .13 : .075);
+        if (boss) {
+          if (beat % 2 === 0) tone(nextBeat, 116, 42, .18, .16);
+          else brush(nextBeat, 1200, .09, .12);
+          if (beat % 4 === 3) tone(nextBeat, scale[4] * 2, scale[3] * 2, .12, .048, "triangle");
+        }
         if (beat % 8 === 0) tone(nextBeat, scale[0] / 2, scale[0] / 2, .46, .06, "triangle");
         beat++;
-        nextBeat += boss ? .145 : .235;
+        nextBeat += boss ? step * .67 : step;
       }
     }
   };
