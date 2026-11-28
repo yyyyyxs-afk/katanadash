@@ -26,7 +26,8 @@
         <div id="intent" role="progressbar" aria-label="剑意" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
           <strong id="intent-rank">凡</strong><span id="intent-track"><i id="intent-fill"></i></span>
         </div>
-        <div id="blessings-bar" role="group" aria-label="已获得的祝福" hidden></div>
+        <div id="blessings-bar" role="group" aria-label="佩刀四槽"></div>
+        <div id="soul-hud"></div>
       </div>
       <div id="wave"></div>
       <div id="boss" hidden><span>赤鬼大将</span><div><i id="boss-fill"></i></div></div>
@@ -61,9 +62,12 @@
           <p id="hero-detail" aria-live="polite"></p>
         </div>
         <div id="seal-grid" hidden></div>
-        <div id="school-strip" role="group" aria-label="流派觉醒进度" hidden></div>
+        <div id="slot-strip" role="group" aria-label="佩刀四槽" hidden></div>
         <div id="choices"></div>
-        <button type="button" id="btn-reroll" hidden>换一批（剩余 2）</button>
+        <div id="forge-bar" role="group" aria-label="魂火锻体" hidden>
+          <div id="forge-souls"><strong>魂火锻体</strong><span id="forge-balance" aria-live="polite"></span></div>
+        </div>
+        <button type="button" id="btn-reroll" hidden>换一批（免费 1 次）</button>
         <p id="records"></p>
         <p id="main-quest" hidden></p>
         <button type="button" id="btn-seals" class="lacquer-button" hidden></button>

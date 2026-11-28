@@ -121,23 +121,21 @@ button:focus-visible { outline: 2px solid #ffd7a5; outline-offset: 3px; }
 #intent.ready { border-color: var(--gold); color: var(--pale-gold); animation: seal-pulse 1.25s ease-in-out infinite alternate; }
 #intent.ready #intent-fill { background: linear-gradient(110deg, var(--vermilion), var(--pale-gold), var(--vermilion)); background-size: 200% 100%; animation: intent-flow 1.2s linear infinite; }
 #blessings-bar {
-  --blessing-size: max(12px, 2.05cqw);
+  --blessing-size: clamp(19px, 2.5cqw, 30px);
   display: flex;
-  flex-wrap: wrap;
-  gap: .32cqw;
+  gap: max(3px, .32cqw);
   width: max-content;
-  max-width: calc(13 * var(--blessing-size) + 4.6cqw);
-  padding: .2cqw .32cqw;
 }
 #blessings-bar > span {
   position: relative;
-  flex: 0 0 var(--blessing-size);
+  width: var(--blessing-size);
   display: grid;
   place-items: center;
   height: var(--blessing-size);
   font-size: .72em;
   line-height: 1;
-  border: 1px solid var(--reward-color);
+  border: 1px solid var(--slot-color);
+  color: var(--slot-color);
   background: var(--lacquer);
 }
 #blessings-bar small {
@@ -146,8 +144,17 @@ button:focus-visible { outline: 2px solid #ffd7a5; outline-offset: 3px; }
   bottom: -1px;
   padding: .05em .18em;
   background: var(--ink);
-  color: var(--reward-color);
+  color: var(--slot-color);
   font: 700 .78em/1 system-ui, sans-serif;
+}
+#blessings-bar.resonant > span {
+  border-color: var(--gold);
+  box-shadow: 0 0 7px #e9b86b55, inset 0 0 5px #e9b86b33;
+}
+#soul-hud {
+  color: var(--pale-gold);
+  font: 700 clamp(11px, 1.45cqw, 17px)/1.2 system-ui, sans-serif;
+  text-shadow: 0 1px 4px #000;
 }
 @media (hover: hover) { #blessings-bar > span { pointer-events: auto; } }
 #wave {
@@ -434,45 +441,56 @@ h1 {
   box-shadow: 0 0 6px #f16b55a0;
   animation: seal-pulse 1.45s ease-in-out infinite alternate;
 }
-.school-flame { --school-color: #ff9a83; }
-.school-thunder { --school-color: #cfb0ff; }
-.school-sakura { --school-color: #97def6; }
-.school-edge { --school-color: #f5cd7b; }
-.school-general { --school-color: #dbc8b5; }
-#school-strip {
+.slot-blade { --slot-color: #f5a5b0; }
+.slot-flash { --slot-color: #9eddf1; }
+.slot-guard { --slot-color: #b7d6a4; }
+.slot-ult { --slot-color: #d5b2fc; }
+.slot-supply { --slot-color: #d8c08c; }
+#slot-strip {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: clamp(3px, .65cqw, 8px);
   margin: 0 auto clamp(5px, .85cqw, 12px);
-  width: min(100%, 460px);
-  font: 600 clamp(11px, 1.26cqw, 16px)/1.15 system-ui;
+  width: min(100%, 580px);
+  font: 600 clamp(11px, 1.26cqw, 16px)/1.2 system-ui, sans-serif;
 }
-.school-progress {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: .26em;
-  padding: .3em .1em .42em;
-  border: 1px solid #594147;
-  color: var(--school-color);
-  white-space: nowrap;
+.slot-cell {
+  display: grid;
+  gap: .16em;
+  justify-items: center;
+  padding: .35em .15em;
+  border: 1px solid var(--slot-color);
+  color: var(--slot-color);
   background: #20151d;
 }
-.school-progress::after {
-  content: "";
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  width: var(--school-fill);
-  height: 2px;
-  background: currentColor;
+.slot-cell > span { color: #ebd6c1; }
+#slot-strip.resonant .slot-cell { border-color: var(--gold); box-shadow: inset 0 0 9px #e9b86b35; }
+.slot-resonance { grid-column: 1 / -1; color: var(--gold); padding: .15em; }
+#forge-bar {
+  display: grid;
+  grid-template-columns: auto repeat(4, minmax(0, 1fr));
+  gap: clamp(4px, .7cqw, 8px);
+  align-items: stretch;
+  margin: clamp(6px, 1cqw, 12px) auto 0;
+  width: min(100%, 670px);
+  font: 600 clamp(11px, 1.3cqw, 16px)/1.15 system-ui, sans-serif;
 }
-.school-progress.awakened {
-  border-color: currentColor;
-  text-shadow: 0 0 6px currentColor;
-  box-shadow: inset 0 0 8px -4px currentColor;
+#forge-souls, #forge-bar button {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: .25em;
+  min-width: 0;
+  padding: .28em .18em;
 }
+#forge-souls { color: var(--gold); padding-inline: .45em; }
+#forge-bar button {
+  min-height: 44px;
+  color: #f1d9c2;
+  background: linear-gradient(150deg, #3a2228, #1c141d);
+}
+#forge-bar button small { color: #e7bc80; font: inherit; }
+#forge-bar button:disabled { opacity: .52; cursor: default; }
 #main-quest {
   display: flex;
   justify-content: center;
@@ -522,13 +540,8 @@ h1 {
   min-height: 10cqw;
   padding: .7cqw .85cqw 1.1cqw;
   align-content: start;
-  border-top-color: var(--school-color, var(--reward-color));
+  border-top-color: var(--slot-color);
 }
-.reward-skill { --reward-color: #e1a378; }
-.reward-relic { --reward-color: #a9c8a3; }
-.reward-rune { --reward-color: #aebddd; }
-.reward-cursed { --reward-color: #ee8796; }
-.reward-supply { --reward-color: #d8c08c; }
 .blessing-meta {
   display: flex;
   align-items: center;
@@ -537,14 +550,13 @@ h1 {
   width: 100%;
 }
 .choice .blessing-category {
-  --badge-color: var(--school-color, var(--reward-color));
+  --badge-color: var(--slot-color);
   padding: .05em .35em;
   border: 1px solid var(--badge-color);
   color: var(--badge-color);
   background: var(--ink);
   white-space: nowrap;
 }
-.cursed-label { color: #ff94ab; margin-inline-start: .35em; font-size: .88em; }
 .choice .blessing-level { color: #d2bba9; white-space: nowrap; }
 .blessing-badge {
   font: normal clamp(13px, 2.1cqw, 28px)/1.18 system-ui;
@@ -555,7 +567,6 @@ h1 {
 .weapon-select .weapon-card { min-width: 0; padding-inline: min(.48cqw, 8px); }
 .weapon-select .weapon-card strong { font-size: clamp(10px, 1.85cqw, 23px); }
 .weapon-select .weapon-card span { font-size: clamp(8px, 1.24cqw, 15px); }
-.choice.reward-cursed { background: linear-gradient(155deg, #3c1b28, #190e16); }
 #btn-reroll { margin-top: 1.1cqw; padding: .4em .95em; font-size: clamp(10px, 1.42cqw, 18px); }
 #btn-reroll:disabled { opacity: .48; cursor: default; }
 #records, #controls { margin: 1.35cqw 0 0; }
@@ -694,12 +705,7 @@ h1 {
   .round { width: 3px; height: 7px; }
   #ammo-label { font-size: 11px; }
   #intent { width: 76px; }
-  #blessings-bar {
-    --blessing-size: clamp(15px, 2.1vmin, 18px);
-    gap: 3px;
-    max-width: min(calc(13 * var(--blessing-size) + 36px), calc(100vw - var(--safe-left) - var(--safe-right) - 20px));
-    padding: 0;
-  }
+  #blessings-bar { --blessing-size: 20px; }
   #blessings-bar > span { font-size: 11px; }
   #wave { top: calc(var(--safe-top) + 9px); max-width: 39%; font-size: 12px; padding: 3px 8px; }
   #boss { top: calc(var(--safe-top) + 39px); }
@@ -737,7 +743,9 @@ h1 {
     .weapon-select #main-quest { margin-top: 2px; }
     #journey-bar { margin-bottom: 3px; }
     .journey-node { --node-size: 16px; height: 20px; }
-    #school-strip { margin-bottom: 4px; }
+    #slot-strip { margin-bottom: 4px; }
+    #forge-bar { margin-top: 5px; }
+    #forge-souls { gap: 2px; }
     #eyebrow { font-size: 11px; margin-bottom: 1px; }
     h1 { font-size: clamp(22px, 7vh, 36px); }
     #description { margin: 2px 0 3px; }
@@ -784,6 +792,9 @@ h1 {
     #panel, .weapon-select #panel { width: min(100%, 520px); padding: 12px; }
     h1 { font-size: clamp(30px, 8cqw, 48px); }
     #description { margin: 7px 0 10px; }
+    #forge-bar { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    #forge-souls { grid-column: 1 / -1; display: flex; justify-content: space-between; }
+    .slot-cell > span { max-width: 100%; overflow-wrap: anywhere; }
     #run-select { gap: 6px; margin-bottom: 10px; }
     #choices { grid-auto-flow: row; grid-template-columns: minmax(0, 1fr); gap: 8px; }
     .weapon-select #choices { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }

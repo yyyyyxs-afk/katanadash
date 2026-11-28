@@ -8,13 +8,14 @@
     ammo: byId("ammo"), wave: byId("wave"), boss: byId("boss"), bossFill: byId("boss-fill"),
     magazine: byId("magazine"), ammoLabel: byId("ammo-label"), reloadTrack: byId("reload-track"), reloadFill: byId("reload-fill"),
     intent: byId("intent"), intentRank: byId("intent-rank"), intentFill: byId("intent-fill"), blessings: byId("blessings-bar"),
+    soulHud: byId("soul-hud"), forge: byId("forge-bar"), forgeBalance: byId("forge-balance"),
     mute: byId("btn-mute"), pause: byId("btn-pause"), full: byId("btn-full"), stick: byId("stick"),
     dash: byId("btn-dash"), dashTitle: byId("dash-title"), dashMask: byId("dash-mask"), dashCount: byId("dash-count"),
     announcement: byId("announcement"), overlay: byId("overlay"), eyebrow: byId("eyebrow"),
     heading: byId("heading"), description: byId("description"), choices: byId("choices"), difficulty: byId("difficulty"),
     runSelect: byId("run-select"), heroes: byId("hero-select"), heroDetail: byId("hero-detail"),
     challengeBanner: byId("challenge-banner"), challengeStatus: byId("challenge-status"), free: byId("btn-free"),
-    reroll: byId("btn-reroll"), journey: byId("journey-bar"), schools: byId("school-strip"), quest: byId("main-quest"),
+    reroll: byId("btn-reroll"), journey: byId("journey-bar"), slots: byId("slot-strip"), quest: byId("main-quest"),
     records: byId("records"), controls: byId("controls"), rotate: byId("rotate"), closeRotate: byId("btn-rotate"),
     sealButton: byId("btn-seals"), sealGrid: byId("seal-grid"), sealToast: byId("seal-toast"),
     poster: byId("poster-modal"), posterImage: byId("poster-image"), posterDownload: byId("poster-download"),
@@ -79,7 +80,8 @@
   let dashKey = "";
   let waveKey = "";
   let intentKey = "";
-  let blessingWave = 0;
+  let slotWave = 0;
+  let soulCount = -1;
   let announceUntil = 0;
   let resultUntil = 0;
   let sealNoticeActive = false;
@@ -95,7 +97,22 @@
   const moveKeys = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
   const dashKeys = new Set(["Space", "ShiftLeft", "ShiftRight"]);
   const step = 1 / 60;
-  const categoryNames = { skill: "剑技", relic: "御守", rune: "铭文", cursed: "妖刀", supply: "补给" };
+  const soulSlots = Object.entries(K.soulSlots);
+  const forgeButtons = Object.entries(K.forges).map(([id, rule]) => {
+    const button = document.createElement("button");
+    const label = document.createElement("span");
+    const price = document.createElement("small");
+    button.type = "button";
+    button.title = rule.detail;
+    button.append(label, price);
+    button.addEventListener("click", () => {
+      K.audio.unlock();
+      game.forge(id);
+      updateForge();
+    });
+    ui.forge.append(button);
+    return { id, rule, button, label, price };
+  });
   const weaponShapes = {
     kunai: '<path d="M28 52 48 29l8-2 23-17-12 26-8 3-23 20z"/><path d="m48 29 11 10m-6-5 26-24M35 52l-5 5" fill="none" stroke="#20343d" stroke-width="2"/><circle cx="25" cy="59" r="6" fill="none" stroke="currentColor" stroke-width="3"/>',
     slash: '<path d="M37 43Q63 37 88 12 78 36 40 48z"/><path d="m14 54 21-10 3 5-21 10zM32 41l5-2 7 13-5 3z"/><path d="M44 45Q69 36 84 18" fill="none" stroke="#577f85" stroke-width="1.5"/>',
@@ -281,23 +298,40 @@
     }
   }
 
-  function updateSchools() {
-    ui.schools.replaceChildren();
-    for (const [id, school] of Object.entries(K.schools)) {
+  function updateSlots() {
+    ui.slots.replaceChildren();
+    ui.slots.classList.toggle("resonant", game.resonance);
+    for (const [id, slot] of soulSlots) {
       const item = document.createElement("span");
-      const ready = game.awakened(id);
-      const name = document.createElement("strong");
-      const progress = document.createElement("span");
-      const level = game.schoolLevels[id];
-      item.className = `school-progress school-${id}`;
-      item.classList.toggle("awakened", ready);
-      item.style.setProperty("--school-fill", `${Math.min(level / school.threshold, 1) * 100}%`);
-      item.title = `${school.awakening} · ${school.detail}`;
-      name.textContent = school.short;
-      progress.textContent = ready ? "已觉醒" : `${level}/${school.threshold}`;
-      item.append(name, progress);
-      ui.schools.append(item);
+      const label = document.createElement("strong");
+      const value = document.createElement("span");
+      const soul = game.bladeSlots[id];
+      item.className = `slot-cell slot-${id}`;
+      label.textContent = `${slot.icon} ${slot.name}`;
+      value.textContent = soul ? `${K.soulCards[soul.id].title} Lv.${soul.level}` : "空槽";
+      item.append(label, value);
+      ui.slots.append(item);
     }
+    if (game.resonance) {
+      const caption = document.createElement("span");
+      caption.className = "slot-resonance";
+      caption.textContent = "✦ 四魂共鸣 ✦";
+      ui.slots.append(caption);
+    }
+  }
+
+  function updateForge() {
+    ui.forgeBalance.textContent = `🔥 魂火 ${game.souls}`;
+    for (const { id, rule, button, label, price } of forgeButtons) {
+      const level = game.forges[id];
+      const cost = rule.costs[level];
+      const full = level === rule.costs.length;
+      label.textContent = `${rule.icon} ${rule.name} ${level}/${rule.costs.length}`;
+      price.textContent = full ? "已满级" : `${cost} 魂火`;
+      button.disabled = full || game.souls < cost;
+    }
+    ui.reroll.textContent = game.rerolls ? "换一批（免费 1 次）" : `换一批（${game.rerollPrice} 魂火）`;
+    ui.reroll.disabled = game.souls < game.rerollPrice;
   }
 
   function updateQuest() {
@@ -344,10 +378,13 @@
     ui.sealButton.hidden = mode !== "home";
     ui.sealGrid.hidden = mode !== "seals";
     ui.journey.hidden = mode !== "blessing" && mode !== "pause";
-    ui.schools.hidden = mode !== "blessing";
+    ui.slots.hidden = ui.forge.hidden = mode !== "blessing";
     ui.quest.hidden = mode !== "home";
     if (!ui.journey.hidden) updateJourney();
-    if (!ui.schools.hidden) updateSchools();
+    if (!ui.slots.hidden) {
+      updateSlots();
+      updateForge();
+    }
     if (!ui.quest.hidden) updateQuest();
     ui.records.textContent = footer;
     ui.records.hidden = !footer;
@@ -363,23 +400,15 @@
       if (decoration?.weapon) {
         button.classList.add("weapon-card");
         button.innerHTML = `<svg viewBox="0 0 100 68" fill="currentColor" aria-hidden="true" focusable="false">${weaponShapes[decoration.weapon]}</svg>`;
-      } else if (decoration?.category) {
+      } else if (decoration?.badge) {
         const meta = document.createElement("span");
         const label = document.createElement("span");
         const level = document.createElement("span");
         const badge = document.createElement("i");
-        button.classList.add("blessing-card", `reward-${decoration.category}`, `school-${decoration.school}`);
+        button.classList.add("blessing-card", `slot-${decoration.slot || "supply"}`);
         meta.className = "blessing-meta";
         label.className = "blessing-category";
-        label.textContent = decoration.school === "general"
-          ? (decoration.category === "supply" ? "补给" : "武艺")
-          : K.schools[decoration.school].name;
-        if (decoration.category === "cursed") {
-          const cursed = document.createElement("small");
-          cursed.className = "cursed-label";
-          cursed.textContent = "妖刀";
-          label.append(cursed);
-        }
+        label.textContent = decoration.slot ? K.soulSlots[decoration.slot].name : "补给";
         level.className = "blessing-level";
         level.textContent = decoration.level;
         badge.className = "blessing-badge";
@@ -435,7 +464,8 @@
         });
         shareSeed = game.seed ?? Math.floor(Math.random() * 4294967296);
         healthKey = ammoKey = dashKey = waveKey = intentKey = "";
-        blessingWave = 0;
+        slotWave = 0;
+        soulCount = -1;
         announceUntil = 0;
         game.beginWave();
       }, { weapon: id, tag: w.tag }];
@@ -582,7 +612,7 @@
       const chapter = K.journey[game.wave];
       const story = chapter && !chapter.boss ? chapter.story : "";
       if (id) {
-        announce(`✦ 流派觉醒 ·【${K.schools[id].awakening}】✦`, story, 1.85, "awakening");
+        announce("✦ 四魂共鸣 ✦", "全伤害与剑意获取 +15%", 1.85, "awakening");
         K.audio.play("awakening");
       } else announce(`${waveLabel()} · ${game.stage.name}`, story, story ? 1.65 : 1.25);
       ui.boss.classList.remove("enraged", "miniboss", "hime");
@@ -600,16 +630,17 @@
 
   function showBlessings(offers) {
     const choices = offers.map(id => {
-      const { title, icon, category, school, maxLevel, tiers } = K.blessings[id];
-      const current = game.level(id);
-      const level = !maxLevel ? "一次性" : current ? `Lv.${current} → Lv.${current + 1}` : "新获得";
-      return [title, tiers[current], () => game.bless(id), { badge: icon, category, school, level }];
+      const { title, icon, slot, tiers } = K.soulCards[id];
+      const equipped = game.bladeSlots[slot];
+      const current = slot ? game.level(id) : 0;
+      const replacing = equipped && !current;
+      const level = !slot ? "一次性" : current ? `Lv.${current} → ${current + 1}` : "Lv.1";
+      const detail = replacing ? `替换【${K.soulCards[equipped.id].title}】 · ${tiers[current]}` : tiers[current];
+      return [title, detail, () => game.bless(id), { badge: icon, slot, level }];
     });
     const unlocking = game.endless && game.wave === K.waves.length;
-    menu(unlocking ? "无尽修罗" : `${waveLabel()}守住了`, "择一祝福",
-      unlocking ? `选定后进入无尽第 ${game.wave + 1} 关` : "选定后进入下一关", choices);
-    ui.reroll.textContent = `换一批（剩余 ${game.rerolls}）`;
-    ui.reroll.disabled = !game.rerolls;
+    menu(unlocking ? "无尽修罗" : `${waveLabel()}守住了`, "佩刀镶魂",
+      unlocking ? `选一张牌进入无尽第 ${game.wave + 1} 关` : "选一张牌进入下一关", choices);
   }
 
   ui.reroll.addEventListener("click", () => {
@@ -627,7 +658,7 @@
     const heading = won ? "破阵通关" : game.endless ? "无尽止步" : "阵中折刃";
     const detail = `${game.hero.name} · ${game.rules.name} · ${waveLabel()} · 本局弹反 ${game.parries} 次`;
     const choices = [["再战一局", "返回备战", home]];
-    if (won) choices.unshift(["踏入无尽修罗", "继承本局祝福，继续闯关", () => game.enterEndless(), { primary: true }]);
+    if (won) choices.unshift(["踏入无尽修罗", "继承刀魂与锻体，继续闯关", () => game.enterEndless(), { primary: true }]);
     choices.push(["复制挑战链接", game.seed === undefined ? "以本局配置发起固定种子挑战" : "分享本局种子与配置", copyChallenge]);
     choices.push(["生成战绩卷轴", "预览并保存本局战绩", showPoster]);
     menu(won ? "赤鬼大将已倒下" : game.stage.name, heading, detail, choices,
@@ -773,7 +804,7 @@
       ["难度", game.rules.name], ["手持武器", K.weapons[game.weapon].name],
       ["关卡 · 庭院", `${waveLabel()} · ${game.stage.name}`],
       ["斩杀妖魔", `${game.kills} 名`], ["弹反 · 最高连弹反", `${game.parries} 次 · ${game.maxParryChain} 连`],
-      ["真·一闪", `${game.ultimates} 次`]
+      [game.hero.ultimate.short, `${game.ultimates} 次`]
     ];
     for (const [i, [label, value]] of stats.entries()) {
       const x = 62 + i % 3 * 284;
@@ -785,18 +816,17 @@
     }
 
     line(62, 341, 898, vermilion);
-    text("本局构筑", 62, 370, 22, gold, 240, 700);
-    const build = [...game.blessings];
-    const shown = build.length > 9 ? build.slice(0, 8) : build;
-    for (const [i, [id, level]] of shown.entries()) {
-      const { title, category } = K.blessings[id];
-      const x = 62 + i % 3 * 284;
-      const y = 404 + Math.floor(i / 3) * 32;
-      text(categoryNames[category], x, y, 14, "#db967d", 35);
-      text(`${title}  Lv.${level}`, x + 43, y, 19, ivory, 217);
+    text(game.resonance ? "佩刀四槽 · 四魂共鸣" : "佩刀四槽", 62, 370, 22, gold, 300, 700);
+    for (const [i, [id, slot]] of soulSlots.entries()) {
+      const soul = game.bladeSlots[id];
+      const x = 62 + i * 213;
+      text(slot.name, x, 401, 15, "#db967d", 48);
+      text(soul ? `${K.soulCards[soul.id].title} Lv.${soul.level}` : "空槽", x + 48, 401, 17, ivory, 154);
     }
-    if (!build.length) text("本局未获得永久祝福", 62, 404, 18, ivory, 350);
-    if (shown.length < build.length) text(`+${build.length - shown.length}`, 630, 468, 19, gold, 110, 700);
+    text("魂火锻体", 62, 442, 19, gold, 240, 700);
+    for (const [i, [id, rule]] of Object.entries(K.forges).entries()) {
+      text(`${rule.name} ${game.forges[id]}/${rule.costs.length}`, 62 + i * 213, 470, 17, ivory, 200);
+    }
 
     line(62, 493, 810, vermilion);
     text(`朱砂印章  ${seals.size} / ${Object.keys(K.seals).length}`, 62, 540, 19, gold, 175, 700);
@@ -882,35 +912,40 @@
       ui.intent.setAttribute("aria-valuenow", intent);
       ui.intent.setAttribute("aria-valuetext", `${rank}，${intent}%`);
     }
-    const charges = `${p.charges} / ${game.maxCharges}`;
-    const dashState = `${charges}/${ready}`;
+    const charges = p.charges > 1 ? `×${p.charges}` : `${p.charges} / 1`;
+    const dashState = `${charges}/${ready}/${game.heroId}`;
     if (dashState !== dashKey) {
       dashKey = dashState;
-      ui.dashTitle.textContent = ready ? "真·一闪" : "拔刀斩";
+      ui.dashTitle.textContent = ready ? game.hero.ultimate.short : "拔刀斩";
       ui.dash.classList.toggle("ultimate-ready", ready);
       ui.dashCount.textContent = charges;
-      ui.dash.title = ready ? "奥义 · 真·一闪" : game.hero.draw;
-      ui.dash.setAttribute("aria-label", `${ui.dash.title}，充能 ${charges}`);
+      ui.dash.title = ready ? game.hero.ultimate.name : game.hero.draw;
+      ui.dash.setAttribute("aria-label", `${ui.dash.title}，充能 ${p.charges} 层`);
     }
-    if (blessingWave !== game.wave) {
-      blessingWave = game.wave;
-      ui.blessings.hidden = !game.blessings.size;
+    if (slotWave !== game.wave) {
+      slotWave = game.wave;
       ui.blessings.replaceChildren();
-      for (const [id, level] of game.blessings) {
-        const { icon, title, category, tiers } = K.blessings[id];
+      ui.blessings.classList.toggle("resonant", game.resonance);
+      for (const [id, slot] of soulSlots) {
+        const equipped = game.bladeSlots[id];
         const badge = document.createElement("span");
-        badge.className = `reward-${category}`;
-        badge.textContent = icon;
-        if (level > 1) {
+        const soul = equipped && K.soulCards[equipped.id];
+        badge.className = `slot-${id}`;
+        badge.textContent = soul ? soul.icon : slot.short;
+        badge.title = soul ? `${slot.name} · ${soul.title} Lv.${equipped.level}` : `${slot.name} · 空槽`;
+        if (soul) {
           const count = document.createElement("small");
-          count.textContent = level;
+          count.textContent = equipped.level;
           badge.append(count);
         }
-        badge.title = `${title} Lv.${level} · ${tiers[level - 1]}`;
         badge.setAttribute("role", "img");
         badge.setAttribute("aria-label", badge.title);
         ui.blessings.append(badge);
       }
+    }
+    if (soulCount !== game.souls) {
+      soulCount = game.souls;
+      ui.soulHud.textContent = `🔥 魂火 ${soulCount}`;
     }
     ui.dashMask.style.setProperty("--cooldown", `${p.recharge / game.dashCooldown * 100}%`);
     const remaining = game.enemies.length + game.spawns.length;

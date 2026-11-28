@@ -78,6 +78,30 @@ window.Katana = window.Katana || {};
       tone(t + .246, 6230, 6100, .18, .075);
       tone(t + .32, 2813, 2770, .41, .035);
     },
+    ult_kunoichi(t) {
+      for (let i = 0; i < 3; i++) {
+        const at = t + i * .036;
+        brush(at, 9200 + i * 850, .062, .19);
+        tone(at, 1750 + i * 620, 440 + i * 280, .12, .13, "triangle");
+      }
+      tone(t, 295, 720, .14, .12, "square");
+    },
+    dimension_shatter(t) {
+      brush(t, 11800, .095, .25);
+      brush(t + .026, 5600, .18, .18);
+      tone(t, 180, 34, .26, .26);
+      [1920, 2860, 3980, 5310].forEach((note, i) => {
+        tone(t + i * .014, note, note * .71, .22, .07, "triangle");
+      });
+    },
+    ult_oni(t) {
+      tone(t, 91, 22, .48, .43);
+      tone(t, 147, 31, .32, .24, "triangle");
+      brush(t, 490, .48, .4);
+      brush(t + .036, 2800, .37, .27);
+      tone(t + .05, 260, 72, .33, .13, "sawtooth");
+      brush(t + .107, 5600, .22, .16);
+    },
     ultimateEnd(t) {
       tone(t, 132, 27, .25, .26);
       brush(t, 1950, .16, .19);

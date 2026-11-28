@@ -17,6 +17,7 @@ window.Katana = window.Katana || {};
     ronin_hero: {
       name: "苍 · 暗墨浪人", short: "苍 · 浪人", tag: "居合 · 收刀断斩",
       draw: "居合·一文字拔刀斩",
+      ultimate: { name: "极意居合 · 真·一闪", short: "极意居合", radius: 165, color: "#fff4da", stop: .07, shake: 13, zoom: 1, sound: "ultimate" },
       info: "均衡浪人 · 拔刀疾驰划出一文字斩线，收刀瞬间追加断斩",
       hpDelta: 0, shieldDelta: 0, speedScale: 1, dashCooldownScale: 1, parryBonus: 0,
       intentBonus: 1, color: "#d8faff", cloth: "#d3444c"
@@ -24,6 +25,7 @@ window.Katana = window.Katana || {};
     kunoichi: {
       name: "胧 · 影流女忍", short: "胧 · 女忍", tag: "瞬影 · 十字双刃",
       draw: "影舞·瞬影十字拔刀",
+      ultimate: { name: "紫雷乱舞 · 次元影杀", short: "紫雷乱舞", radius: 230, color: "#f6baff", stop: .065, shake: 11, zoom: 1.35, sound: "ult_kunoichi" },
       info: "移速 +10% · 冷却 −18% · 生命 −1 · 落点瞬发十字拔刀斩",
       hpDelta: -1, shieldDelta: 0, speedScale: 1.10, dashCooldownScale: .82, parryBonus: 0,
       intentBonus: 1.2, color: "#e893ff", cloth: "#ad387e"
@@ -31,6 +33,7 @@ window.Katana = window.Katana || {};
     oni_samurai: {
       name: "岳 · 赤甲鬼武士", short: "岳 · 鬼武士", tag: "断山 · 赤焰重拔",
       draw: "断山·赤焰破阵斩",
+      ultimate: { name: "炼狱断岳 · 熔岩重斩", short: "炼狱断岳", radius: 195, color: "#ffd17c", stop: .105, shake: 24, zoom: 1.65, sound: "ult_oni" },
       info: "护盾 +1 · 弹反加宽 · 移速 −7% · 落点挥出破盾赤焰重斩",
       hpDelta: 0, shieldDelta: 1, speedScale: .93, dashCooldownScale: 1.12, parryBonus: 5,
       intentBonus: 1, color: "#ffae5e", cloth: "#e04449"
@@ -70,7 +73,7 @@ window.Katana = window.Katana || {};
     shura_clear: { stamp: "修罗", title: "修罗问道", desc: "修罗难度通关第 9 关赤鬼大将" },
     parry_master: { stamp: "见切", title: "见切宗师", desc: "单局累计弹反达到 20 次" },
     parry_chain4: { stamp: "连鸣", title: "疾刃连鸣", desc: "触发 4 连弹反" },
-    true_iai_slay: { stamp: "一闪", title: "绝影一闪", desc: "单次真·一闪斩杀 4 名及以上妖魔" },
+    true_iai_slay: { stamp: "一闪", title: "绝影一闪", desc: "单次终极奥义斩杀 4 名及以上妖魔" },
     unscathed_boss: { stamp: "无伤", title: "明镜止水", desc: "在第 3 / 6 / 9 关整关零受伤过关" },
     endless_12: { stamp: "轮回", title: "无尽轮回", desc: "在无尽修罗突破第 12 关" },
     all_weapons: { stamp: "百兵", title: "百兵皆通", desc: "用全部 5 把武器各至少通关 1 次" }
@@ -139,16 +142,6 @@ window.Katana = window.Katana || {};
       { ronin: 2, archer: 2, mage: 1, shield_oni: 1, shadow_ninja: 1, boss: 1 }
     ]
   ];
-  K.schools = {
-    flame: { name: "业火道", short: "业火", threshold: 3, awakening: "红莲业火",
-      detail: "滑铲命中或火道灼烧引爆 98 px 火浪，造成 48 基础伤害。" },
-    thunder: { name: "雷切道", short: "雷切", threshold: 3, awakening: "雷神降世",
-      detail: "弹反额外落雷至最多 2 名敌人，各受 58 伤并眩晕 1 秒，额外获得 14 剑意。" },
-    sakura: { name: "寒樱道", short: "寒樱", threshold: 3, awakening: "雪月樱舞",
-      detail: "一闪冻结 135 px 内敌人 1.1 秒，并射出 2 枚追踪樱刃，对冻结目标伤害 +45%。" },
-    edge: { name: "断刃道", short: "断刃", threshold: 3, awakening: "一刀断魂",
-      detail: "武器多叠 1 层追魂印，一闪引爆伤害 +55%，斩杀生命低于 28% 的非首领并返还 35% 剩余冷却。" }
-  };
   K.journey = {
     1: { story: "赤月悬空，踏入暮樱庭" },
     3: { story: "暮樱深处，花伞鬼姬现身", boss: "hime", mark: "✿", short: "花伞" },
@@ -162,63 +155,52 @@ window.Katana = window.Katana || {};
     split: { label: "裂", color: "#f78bbe" },
     armor: { label: "罡", color: "#ffda79" }
   };
-  K.blessings = {
-    flame_dash: { school: "flame", category: "skill", maxLevel: 3, icon: "🔥", title: "烈焰一闪",
-      tiers: [[7, 1.1], [11, 1.45], [16, 1.8]].map(([damage, time]) => `滑铲留火道，每跳 ${damage} 伤，持续 ${time} 秒。`) },
-    thunder_parry: { school: "thunder", category: "skill", maxLevel: 3, icon: "⚡", title: "雷光弹反",
-      tiers: ["弹反落雷 1 道，34 伤。", "弹反落雷 1 道，52 伤。", "弹反落雷 2 道，每道 72 伤。"] },
-    sakura_burst: { school: "sakura", category: "skill", maxLevel: 3, icon: "🌸", title: "樱吹雪",
-      tiers: [1, 2, 3].map(n => `一闪装满弹匣后，下一次射击额外发出 ${n} 路樱色齐射。`) },
-    double_dash: { school: "general", category: "skill", maxLevel: 2, icon: "🌀", title: "燕返步",
-      tiers: ["一闪冷却 −12%，一闪击杀削减 65% 剩余冷却。", "一闪冷却 −12%，一闪击杀削减 65% 剩余冷却，充能上限 +1。"] },
-    soul_mark: { school: "edge", category: "skill", maxLevel: 3, icon: "🗡", title: "追魂印记",
-      tiers: [28, 42, 58].map(n => `武器命中叠印，一闪引爆一层，造成 ${n} 伤。`) },
-    frost_blade: { school: "sakura", category: "skill", maxLevel: 3, icon: "❄", title: "寒霜斩",
-      tiers: [[.8, 10], [1.15, 18], [1.5, 26]].map(([time, bonus]) => `一闪和弹反冻结附近敌人 ${time} 秒，冻结敌人承伤 +${bonus}%。`) },
-    parry_shield: { school: "thunder", category: "skill", maxLevel: 2, icon: "🛡", title: "见切护体",
-      tiers: ["累计弹反 2 次补 1 格护盾。", "每次弹反补 1 格护盾。"] },
-    blood_edge: { school: "general", category: "skill", maxLevel: 3, icon: "🩸", title: "嗜血刀意",
-      tiers: [9, 7, 5].map(n => `每连杀 ${n} 名妖魔补 1 格护盾，受击清空连杀。`) },
-    chain_blast: { school: "flame", category: "skill", maxLevel: 3, icon: "💣", title: "连锁爆破",
-      tiers: [[25, 26], [38, 36], [50, 48]].map(([chance, damage]) => `击杀有 ${chance}% 概率爆裂，造成 ${damage} 伤并击退。`) },
-    wind_step: { school: "sakura", category: "skill", maxLevel: 3, icon: "🍃", title: "疾风残影",
-      tiers: [[14, 12], [22, 18], [30, 25]].map(([move, fire]) => `一闪结束后 1.6 秒内移速 +${move}%，射速 +${fire}%。`) },
-    geta: { school: "sakura", category: "relic", maxLevel: 2, icon: "🩴", title: "疾风木屐",
-      tiers: ["移速 +10%。", "移速 +18%。"] },
-    bell: { school: "thunder", category: "relic", maxLevel: 2, icon: "🔔", title: "破魔铜铃",
-      tiers: [4, 8].map(n => `弹反半径 +${n} px，弹反额外获得 ${n} 剑意。`) },
-    gourd: { school: "general", category: "relic", maxLevel: 2, icon: "🍶", title: "青瓷酒葫芦",
-      tiers: [[25, 12], [45, 20]].map(([intent, fire]) => `生命不超过一半时，剑意获取 +${intent}%，射速 +${fire}%。`) },
-    daruma: { school: "general", category: "relic", maxLevel: 1, icon: "🎎", title: "招财达摩",
-      tiers: ["立即获得 2 次重随，进入每个新关卡时补 1 格护盾。"] },
-    tinder: { school: "flame", category: "relic", maxLevel: 2, icon: "🧨", title: "火折子",
-      tiers: [[25, 18], [50, 32]].map(([damage, radius]) => `火药桶与木车伤害 +${damage}%，爆炸半径 +${radius}%。`) },
-    talisman: { school: "thunder", category: "relic", maxLevel: 2, icon: "📜", title: "御雷符",
-      tiers: [1, 2].map(n => `机关冷却 −${n === 1 ? 25 : 45}%。樱风范围 +${40 * n}、伤害 +${14 * n}，铜柱多落雷 ${n} 道，见切延长 ${n === 1 ? "0.6" : "1.2"} 秒。`) },
-    bracer: { school: "general", category: "relic", maxLevel: 2, icon: "🦾", title: "铁护腕",
-      tiers: ["护盾自动恢复等待 −1.0 秒。", "护盾自动恢复等待 −1.9 秒。"] },
-    omamori: { school: "sakura", category: "relic", maxLevel: 2, icon: "🎐", title: "樱花护符",
-      tiers: [1, 2].map(n => `一闪起手释放 ${n} 枚追踪樱飞刃，每枚 22 伤，受增伤影响。`) },
-    overcharge_clip: { school: "edge", category: "rune", maxLevel: 3, icon: "💥", title: "扩容铭",
-      tiers: [1, 2, 3].map(n => `弹匣容量 +${25 * n}%（每级至少多 1 发），射速 +${8 * n}%。`) },
-    quick_reload: { school: "edge", category: "rune", maxLevel: 3, icon: "🪶", title: "轻羽铭",
-      tiers: ["装弹时间 −18%。", "装弹时间 −32%。", "装弹时间 −44%。"] },
-    final_strike: { school: "edge", category: "rune", maxLevel: 2, icon: "🎯", title: "终弹决",
-      tiers: ["弹匣最后一发伤害 +35%。", "弹匣最后一发伤害 +65%。"] },
-    swift_bolt: { school: "edge", category: "rune", maxLevel: 2, icon: "🏹", title: "疾矢铭",
-      tiers: ["武器弹速与射程 +16%。", "武器弹速与射程 +30%。"] },
-    cursed_blade: { school: "edge", category: "cursed", maxLevel: 1, icon: "👹", title: "妖刀·村正",
-      tiers: ["武器与一闪伤害 +28%，生命上限 −1（最低 1 格）。"] },
-    glass_flash: { school: "thunder", category: "cursed", maxLevel: 1, icon: "⚔", title: "碎玉·极闪",
-      tiers: ["护盾上限 −1，一闪冷却 −24%，剑意获取 +25%。"] },
-    blood_pact: { school: "flame", category: "cursed", maxLevel: 1, icon: "🔥", title: "血祭·修罗",
-      tiers: ["护盾恢复耗时 +65%，射速 +20%，每关开局自带 30 剑意，真·一闪伤害 +25%。"] },
-    rice: { school: "general", category: "supply", maxLevel: 0, icon: "🍙", title: "饭团休整",
-      tiers: ["立即恢复 1 格生命。"] },
-    matcha: { school: "general", category: "supply", maxLevel: 0, icon: "🍵", title: "玉露抹茶",
-      tiers: ["立即补满护盾，下一关开局额外获得 35 剑意。"] },
-    whetstone: { school: "general", category: "supply", maxLevel: 0, icon: "🪨", title: "砥石磨刃",
-      tiers: ["仅下一关武器与一闪伤害 +22%。"] }
+  K.soulSlots = {
+    blade: { name: "刃魂", short: "刃", icon: "🗡" },
+    flash: { name: "闪魂", short: "闪", icon: "⚡" },
+    guard: { name: "御魂", short: "御", icon: "🛡" },
+    ult: { name: "奥魂", short: "奥", icon: "✦" }
+  };
+  K.soulCards = {
+    sakura_split: { slot: "blade", icon: "🌸", title: "樱散刃",
+      tiers: [1, 2, 3].map(n => `普攻分出 ${n} 路樱刃。一闪后首击樱刃穿透，伤害 +50%。`) },
+    ember_blast: { slot: "blade", icon: "🔥", title: "爆炎矢", radius: [78, 92, 106], damage: [26, 38, 52],
+      tiers: [[78, 26], [92, 38], [106, 52]].map(([r, d]) =>
+        `每第 3 发普攻及击杀引爆 ${r}px 火浪，造成 ${d} 伤并击退。`) },
+    soul_reap: { slot: "blade", icon: "💀", title: "追魂刃", damage: [36, 56, 78],
+      tiers: [36, 56, 78].map((n, i) => `普攻叠印，一闪引爆造成 ${n} 伤。${i === 2 ? "斩杀低于 25% 生命的带印非首领，返还 35% 剩余冷却。" : ""}`) },
+    flame_trail: { slot: "flash", icon: "🔥", title: "业火踏", damage: [10, 15, 21],
+      tiers: [10, 15, 21].map((n, i) => `一闪留下火道，每跳 ${n} 伤。${i === 2 ? "掠过燃敌引爆 95px 炽炎。" : ""}`) },
+    frost_step: { slot: "flash", icon: "❄", title: "寒霜步", radius: [115, 135, 155], time: [1, 1.35, 1.7], bonus: [.15, .25, .35],
+      tiers: ["冻结一闪沿途及落点 115px 内敌人 1 秒，承伤 +15%。",
+        "冻结一闪沿途及落点 135px 内敌人 1.35 秒，承伤 +25%。",
+        "冻结一闪沿途及落点 155px 内敌人 1.7 秒，承伤 +35%。"] },
+    shadow_petal: { slot: "flash", icon: "🎐", title: "追樱影", damage: [22, 26, 32], bonus: [.14, .22, .30],
+      tiers: [[2, 22, 14], [3, 26, 22], [4, 32, 30]].map(([n, d, b]) =>
+        `一闪齐射 ${n} 枚追踪樱刃，每枚 ${d} 伤。1.6 秒内移速与射速 +${b}%。`) },
+    thunder_counter: { slot: "guard", icon: "⚡", title: "雷鸣见切", damage: [48, 64, 80], intent: [8, 12, 16],
+      tiers: [[1, 48, 8], [2, 64, 12], [3, 80, 16]].map(([n, d, i]) =>
+        `弹反连锁落雷 ${n} 道，每道 ${d} 伤并眩晕 1 秒，额外获得 ${i} 剑意。`) },
+    aegis_parry: { slot: "guard", icon: "🛡", title: "不动明王",
+      tiers: ["每弹反 2 次补 1 格护盾。", "每次弹反补 1 格护盾。", "每次弹反补 1 格盾，满盾时额外获 24 剑意并震退 110px 内敌人。"] },
+    chrono_guard: { slot: "guard", icon: "⏳", title: "见切缓时", radius: [5, 9, 13], time: [.55, .85, 1.15],
+      tiers: [[5, .55], [9, .85], [13, 1.15]].map(([r, t]) =>
+        `弹反半径 +${r}px，成功后敌人与敌弹降至 45% 速度，持续 ${t} 秒。`) },
+    vast_domain: { slot: "ult", icon: "🌕", title: "扩域极意", radius: [.18, .32, .46], damage: [.20, .38, .58],
+      tiers: [[18, 20], [32, 38], [46, 58]].map(([r, d]) => `奥义范围 +${r}%，奥义伤害 +${d}%。`) },
+    echo_flash: { slot: "ult", icon: "🌀", title: "残响连闪", charges: [1, 1, 2], damage: [.55, .90, 1.30],
+      tiers: [[1, 55], [1, 90], [2, 130]].map(([n, d]) => `奥义额外返还 ${n} 层一闪充能，下次普通拔刀斩伤害 +${d}%。`) },
+    crimson_harvest: { slot: "ult", icon: "🩸", title: "血樱收割", kills: [4, 3, 2], intent: [18, 26, 35],
+      tiers: [[4, 18], [3, 26], [2, 35]].map(([n, i]) => `奥义立即补满盾，斩杀满 ${n} 敌时回复 1 格生命和 ${i} 剑意。`) },
+    rice: { icon: "🍙", title: "饭团休整", tiers: ["立即恢复 1 格生命。"] },
+    matcha: { icon: "🍵", title: "玉露抹茶", tiers: ["立即补满护盾，获得 35 剑意。"] }
+  };
+  K.rerollCost = 25;
+  K.forges = {
+    vitality: { name: "体魄", icon: "❤️", costs: [70, 150], detail: "生命上限 +1，立刻回复 1 格生命" },
+    agility: { name: "气劲", icon: "⚡", costs: [45, 95, 165], detail: "每级一闪冷却 −6%，移速 +4%" },
+    might: { name: "利刃", icon: "🗡", costs: [45, 95, 165], detail: "每级武器、拔刀与奥义伤害 +7%" },
+    haste: { name: "疾手", icon: "🌪", costs: [45, 95, 165], detail: "每级射速与装弹速度 +7%" }
   };
   K.dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   K.clamp = (n, low, high) => Math.max(low, Math.min(high, n));
