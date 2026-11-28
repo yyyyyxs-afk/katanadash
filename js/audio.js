@@ -1,0 +1,105 @@
+window.Katana = window.Katana || {};
+
+(() => {
+  const Audio = window.AudioContext || window.webkitAudioContext;
+  let context, mix, noise, nextBeat;
+  let muted = false;
+  let playing = false;
+  let boss = false;
+  let beat = 0;
+  const scale = [220, 261.63, 293.66, 329.63, 392];
+  const melody = [0, 2, -1, 4, 3, 2, -1, 1, 0, -1, 3, 4, 2, 1, -1, 2];
+
+  function tone(at, frequency, end, length, volume, type = "sine") {
+    const voice = context.createOscillator();
+    const gain = context.createGain();
+    voice.type = type;
+    voice.frequency.setValueAtTime(frequency, at);
+    voice.frequency.exponentialRampToValueAtTime(end, at + length);
+    gain.gain.setValueAtTime(volume, at);
+    gain.gain.exponentialRampToValueAtTime(.001, at + length);
+    voice.connect(gain).connect(mix);
+    voice.start(at);
+    voice.stop(at + length);
+  }
+
+  function brush(at, frequency, length, volume) {
+    const source = context.createBufferSource();
+    const filter = context.createBiquadFilter();
+    const gain = context.createGain();
+    source.buffer = noise;
+    filter.type = "lowpass";
+    filter.frequency.value = frequency;
+    gain.gain.setValueAtTime(volume, at);
+    gain.gain.exponentialRampToValueAtTime(.001, at + length);
+    source.connect(filter).connect(gain).connect(mix);
+    source.start(at);
+    source.stop(at + length);
+  }
+
+  const sounds = {
+    dash(t) { brush(t, 5200, .18, .28); tone(t, 780, 170, .19, .12, "triangle"); },
+    parry(t) { tone(t, 2210, 1710, .22, .2, "triangle"); tone(t, 3640, 2920, .14, .13); },
+    kunai(t) { tone(t, 740, 310, .075, .09, "triangle"); },
+    slash(t) { brush(t, 3300, .18, .17); tone(t, 470, 145, .15, .09); },
+    fan(t) { brush(t, 5600, .105, .18); tone(t, 520, 250, .09, .07, "triangle"); },
+    blast(t) { brush(t, 630, .42, .48); tone(t, 110, 27, .43, .32); },
+    thunder(t) { brush(t, 2200, .33, .32); tone(t, 135, 32, .46, .34, "triangle"); },
+    cart(t) { brush(t, 1300, .25, .28); tone(t, 250, 75, .17, .13, "square"); },
+    hurt(t) { tone(t, 190, 57, .23, .2, "triangle"); },
+    wave(t) { scale.slice(0, 4).forEach((note, i) => tone(t + i * .08, note * 2, note * 2, .23, .1, "triangle")); }
+  };
+
+  window.Katana.audio = {
+    unlock() {
+      if (!Audio) return;
+      if (!context) {
+        context = new Audio();
+        mix = context.createGain();
+        mix.gain.value = muted ? 0 : .6;
+        mix.connect(context.destination);
+        noise = context.createBuffer(1, Math.ceil(context.sampleRate * .5), context.sampleRate);
+        const samples = noise.getChannelData(0);
+        for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+      }
+      if (context.state === "suspended" && !document.hidden) context.resume().catch(() => {});
+    },
+    mute(value) {
+      muted = value;
+      if (context) mix.gain.setTargetAtTime(value ? 0 : .6, context.currentTime, .018);
+    },
+    visibility(hidden) {
+      if (!context) return;
+      if (hidden) context.suspend().catch(() => {});
+      else this.unlock();
+    },
+    music(active, finalWave) {
+      if (active !== playing || finalWave !== boss) {
+        nextBeat = undefined;
+        if (finalWave !== boss) beat = 0;
+      }
+      playing = active;
+      boss = finalWave;
+    },
+    play(name) {
+      if (context && context.state === "running" && !muted) sounds[name](context.currentTime);
+    },
+    tick() {
+      if (!playing || !context || context.state !== "running" || muted) return;
+      const now = context.currentTime;
+      if (nextBeat === undefined || nextBeat < now - .1) nextBeat = now;
+      while (nextBeat <= now + .055) {
+        const note = melody[beat % melody.length];
+        if (note >= 0) {
+          const pitch = scale[note] * 2;
+          tone(nextBeat, pitch, pitch * .997, .23, .045, "triangle");
+        }
+        if (beat % 4 === 0) tone(nextBeat, 106, 46, .19, boss ? .15 : .075);
+        if (boss && beat % 2 === 1) brush(nextBeat, 1200, .09, .12);
+        if (beat % 8 === 0) tone(nextBeat, scale[0] / 2, scale[0] / 2, .46, .06, "triangle");
+        beat++;
+        nextBeat += boss ? .145 : .235;
+      }
+    }
+  };
+})();

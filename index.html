@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0f1218">
+  <title>一闪 · KATANADASH</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="game" aria-label="一闪游戏">
+    <canvas id="arena" width="960" height="540" aria-label="暗墨庭院战场"></canvas>
+    <section id="hud" hidden aria-label="战斗状态">
+      <div id="vitals">
+        <div id="health"></div>
+        <div id="ammo"></div>
+      </div>
+      <div id="wave"></div>
+      <div id="boss" hidden><span>赤鬼大将</span><div><i id="boss-fill"></i></div></div>
+    </section>
+    <div id="utilities">
+      <button id="btn-mute" type="button" aria-pressed="false">音效开</button>
+      <button id="btn-pause" type="button" hidden>暂停</button>
+    </div>
+    <div id="stick" hidden><i></i></div>
+    <button id="btn-dash" type="button" aria-label="一闪滑铲" hidden>
+      <i id="dash-mask"></i><span>一闪</span><small id="dash-count"></small>
+    </button>
+    <div id="announcement" role="status" hidden></div>
+    <section id="overlay" aria-label="游戏菜单">
+      <div id="panel">
+        <p id="eyebrow"></p>
+        <h1 id="heading"></h1>
+        <p id="description"></p>
+        <div id="choices"></div>
+        <p id="records"></p>
+        <p id="controls"></p>
+      </div>
+    </section>
+    <aside id="rotate" aria-label="横屏建议">
+      <span>建议横屏游玩</span><button id="btn-rotate" type="button">关闭</button>
+    </aside>
+  </main>
+  <script src="js/audio.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/arena.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
