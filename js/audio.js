@@ -141,6 +141,14 @@ window.Katana = window.Katana || {};
     },
     blast(t) { brush(t, 630, .42, .48); tone(t, 110, 27, .43, .32); },
     thunder(t) { brush(t, 2200, .33, .32); tone(t, 135, 32, .46, .34, "triangle"); },
+    boss_intro(t) {
+      tone(t, 126, 34, .48, .42);
+      brush(t, 490, .24, .27);
+      tone(t + .09, 83, 30, .4, .18, "triangle");
+      brush(t + .14, 7400, .19, .18);
+      tone(t + .15, 3100, 2180, .33, .13, "triangle");
+      tone(t + .16, 4710, 3580, .2, .055);
+    },
     gale(t) {
       brush(t, 4900, .34, .22);
       tone(t + .035, 940, 1410, .18, .075, "triangle");

@@ -40,7 +40,7 @@
     type === "afterimage" || type === "speed_streak" || type === "draw_glint" || type === "arc";
 
   class Game {
-    constructor(weapon, difficulty, onChange, { hero = "ronin_hero", seed, trial = null } = {}) {
+    constructor(weapon, difficulty, onChange, { hero = "ronin_hero", seed, trial = null, perks = {}, pureMode = false } = {}) {
       this.weapon = weapon;
       this.difficulty = difficulty;
       this.rules = K.difficulties[difficulty];
@@ -49,13 +49,21 @@
       this.seed = seed;
       this.spawnSeed = seed ?? Date.now();
       this.trial = trial;
+      this.pureMode = pureMode || seed !== undefined || Boolean(trial);
+      const activePerks = this.pureMode ? {} : perks;
+      const dojo = K.dojoPerks;
+      this.dojoLevel = Object.values(activePerks).reduce((total, level) => total + level, 0);
+      this.parryBonus = dojo.parry_window.bonus[activePerks.parry_window ?? 0];
+      this.startIntent = dojo.blade_start.bonus[activePerks.blade_start ?? 0];
+      this.routeBonus = dojo.interlude_blessing.bonus[activePerks.interlude_blessing ?? 0];
+      this.heirloom = Boolean(activePerks.heirloom_soul);
       this.rng = seed === undefined ? Math.random : K.createRng(seed ^ 0x9e3779b9);
       this.rewardRng = seed === undefined ? Math.random : K.createRng(seed ^ 0x85ebca6b);
       this.onChange = onChange;
       this.bladeSlots = { blade: null, flash: null, guard: null, ult: null };
       this.forges = { vitality: 0, agility: 0, might: 0, haste: 0 };
-      this.souls = 0;
-      this.rerolls = 1;
+      this.souls = dojo.opening_souls.bonus[activePerks.opening_souls ?? 0];
+      this.rerolls = 1 + (activePerks.extra_reroll ?? 0);
       this.offered = [];
       this.player = {
         x: 0, y: 0, r: 13, face: 0, hp: this.maxHealth, shield: this.maxShields, inv: 0,
@@ -80,6 +88,13 @@
       this.emberBursts = [];
       this.emberShots = 0;
       this.kills = 0;
+      this.completedWaves = 0;
+      this.bossesDefeatedThisRun = 0;
+      this.honorEarned = 0;
+      this.honorPaid = 0;
+      this.bossIntro = null;
+      this.bossIntroPlayed = false;
+      this.bossIntroTime = 0;
       this.ultimates = 0;
       this.parries = 0;
       this.parryChain = 0;
@@ -130,13 +145,19 @@
       return (1 + shadow) * (this.swiftTimer > 0 ? 1.25 : 1);
     }
     get enemyTimeScale() { return this.chronoTimer ? .45 : this.bulletTime ? .48 : 1; }
-    get parryRadius() { return 26 + this.hero.parryBonus + chronoReach[this.level("chrono_guard")]; }
+    get parryRadius() { return 26 + this.hero.parryBonus + this.parryBonus + chronoReach[this.level("chrono_guard")]; }
     get bossMusic() { return Boolean(this.boss && this.boss.hp); }
     get finalBossDown() { return !this.endless && this.wave === K.waves.length && this.boss && !this.boss.hp; }
 
     beginWave(awakening = false) {
       this.phase = "battle";
       this.wave++;
+      this.bossIntro = null;
+      this.bossIntroPlayed = false;
+      if (this.intent < this.startIntent) {
+        this.intent = this.startIntent;
+        this.intentIdle = 0;
+      }
       this.waveDamaged = false;
       this.stage = A.setStage(this.wave);
       this.stageIndex = Math.floor((this.wave - 1) / 3) % 4;
@@ -170,6 +191,24 @@
       this.round = 0;
       this.rounds = depth ? this.endlessRounds(depth) : K.waves[this.wave - 1];
       this.beginRound();
+      if (this.wave === 1 && this.heirloom) {
+        this.phase = "heirloom";
+        const pool = [...soulIds];
+        while (this.offered.length < 3) {
+          const id = pool[Math.floor(this.rewardRng() * pool.length)];
+          this.offered.push(id);
+          for (let i = pool.length - 1; i >= 0; i--) {
+            if (C[pool[i]].slot === C[id].slot) pool.splice(i, 1);
+          }
+        }
+        this.onChange("heirloom");
+        return;
+      }
+      this.startWave(awakening);
+    }
+
+    startWave(awakening = false) {
+      this.phase = "battle";
       K.audio.music(true, this.bossMusic, this.stageIndex);
       K.audio.play("wave");
       this.onChange("wave", awakening);
@@ -350,7 +389,8 @@
     }
 
     bless(id) {
-      if (this.phase !== "blessing" || !this.offered.includes(id)) return;
+      const heirloom = this.phase === "heirloom";
+      if ((!heirloom && this.phase !== "blessing") || !this.offered.includes(id)) return;
       const p = this.player;
       const resonant = this.resonance;
       const { slot } = C[id];
@@ -361,12 +401,17 @@
           if (slot === "ult") this.echoDamage = 1;
         }
         this.bladeSlots[slot] = { id, level: this.level(id) + 1 };
+        this.onChange("soul", this.bladeSlots[slot]);
       } else if (id === "rice") p.hp = Math.min(p.hp + 1, this.maxHealth);
       else {
         p.shield = this.maxShields;
         this.gainIntent(35, true);
       }
       this.offered = [];
+      if (heirloom) {
+        this.startWave();
+        return;
+      }
       const awakening = !resonant && this.resonance;
       if (!this.endless && this.wave % 3 === 0) {
         this.phase = "interlude";
@@ -378,23 +423,30 @@
     takeRoute(altar) {
       if (this.phase !== "interlude") return;
       const p = this.player;
+      const bonus = this.routeBonus;
       this.bloodAltar = altar;
       if (altar) {
-        this.souls += 55;
+        this.souls += 55 + bonus.altar;
       } else if (this.wave === 6) {
         const eligible = Object.values(this.bladeSlots).filter(soul => soul && soul.level < 3);
         if (eligible.length) {
-          eligible[Math.floor(this.rewardRng() * eligible.length)].level++;
+          const soul = eligible[Math.floor(this.rewardRng() * eligible.length)];
+          soul.level++;
+          this.onChange("soul", soul);
         } else {
           this.souls += 40;
           p.shield = this.maxShields;
         }
-        p.shield = Math.max(0, p.shield - 1);
-        p.shieldTimer = 0;
+        this.souls += bonus.forge;
+        if (!bonus.waiveShield) {
+          p.shield = Math.max(0, p.shield - 1);
+          p.shieldTimer = 0;
+        }
       } else {
         p.hp = Math.min(p.hp + 1, this.maxHealth);
         p.shield = this.maxShields;
-        this.rerolls++;
+        this.souls += bonus.tea;
+        this.rerolls += 1 + bonus.reroll;
       }
       this.beginWave(this.interludeAwakening);
     }
@@ -419,7 +471,7 @@
 
     dash(mx, my) {
       const p = this.player;
-      if (this.phase !== "battle" || p.dash > 0 || !p.charges || this.ultimateQueue.length) return false;
+      if (this.phase !== "battle" || this.bossIntro || p.dash > 0 || !p.charges || this.ultimateQueue.length) return false;
       const length = Math.hypot(mx, my);
       p.face = length ? Math.atan2(my, mx) : p.face;
       p.dx = Math.cos(p.face);
@@ -974,7 +1026,7 @@
 
     hurt(pierceShield = false) {
       const p = this.player;
-      if (p.inv > 0 || this.phase !== "battle" || this.finalBossDown) return;
+      if (p.inv > 0 || this.phase !== "battle" || this.bossIntro || this.finalBossDown) return;
       this.waveDamaged = true;
       if (p.shield && !pierceShield) p.shield--;
       else p.hp--;
@@ -1020,6 +1072,7 @@
       }
       const boss = e === this.boss;
       if (boss) {
+        this.bossesDefeatedThisRun++;
         if (this.finalBossDown) this.ultimateQueue.length = 0;
         this.iaiHero = cast ? this.heroId : "ronin_hero";
         this.slowMo = .38;
@@ -1040,6 +1093,7 @@
       }
       if (source === "enemy") return;
       this.kills++;
+      this.onChange("kill", e.type);
       this.souls += boss ? 18 : e.elite ? 5 : 1;
       if (cast) {
         cast.kills++;
@@ -1425,10 +1479,16 @@
         stage: "idle", combo: 0, aim: 0, rushHit: false, stride: 0, waypoint: null, enraged: false, ward: 0
       };
       this.enemies.push(e);
-      if (e.type === this.stage.boss) {
+      this.onChange("seen", e.type);
+      if (K.bossIntros[e.type]) {
         this.boss = e;
         K.audio.music(true, true, this.stageIndex);
-        K.audio.play(e.type === "hime" ? "gale" : "thunder");
+        if (!this.bossIntroPlayed) {
+          this.bossIntroPlayed = true;
+          this.bossIntro = { key: e.type, timer: .88, total: .88 };
+          this.shake = Math.max(this.shake, 7);
+          K.audio.play("boss_intro");
+        }
         this.onChange("boss");
       }
     }
@@ -1971,6 +2031,18 @@
     finish(result) {
       if (this.phase !== "battle") return;
       this.phase = result;
+      this.bossIntro = null;
+      if (result === "win" || result === "blessing") this.completedWaves++;
+      if (result === "win" || result === "loss") {
+        const progress = this.completedWaves * 6 + Math.floor(this.kills / 6);
+        const parries = this.completedWaves || this.kills ? Math.min(20, Math.floor(this.parries / 3) * 2) : 0;
+        const clear = result === "win" || this.endless ? 40 : 0;
+        const total = progress + parries + this.bossesDefeatedThisRun * 15 + clear;
+        const award = this.difficulty === "shura" ? Math.floor(total * 1.35) : total;
+        // Endless continues the campaign tally and only pays the increase at its own result.
+        this.honorEarned = award - this.honorPaid;
+        this.honorPaid = award;
+      }
       this.chronoTimer = this.bulletTime = this.warmTimer = 0;
       this.ultimateQueue.length = this.magma.length = this.emberBursts.length = 0;
       this.frostZones.length = this.zones.length = this.shots.length = this.spawns.length = 0;
@@ -2022,6 +2094,17 @@
     update(dt, input) {
       if (this.phase !== "battle") return;
       const p = this.player;
+      if (this.bossIntro) {
+        this.bossIntro.timer -= dt;
+        this.bossIntroTime += dt;
+        this.shake = Math.max(0, this.shake - dt * 44);
+        this.updateCamera(Math.min(1, dt * 10));
+        if (this.bossIntro.timer <= 0) {
+          this.bossIntro = null;
+          p.inv = Math.max(p.inv, .45);
+        }
+        return;
+      }
       const slow = Math.min(this.slowMo, dt);
       this.slowMo = Math.max(0, this.slowMo - dt);
       this.bulletTime = Math.max(0, this.bulletTime - dt);
@@ -2054,6 +2137,10 @@
       dt -= parryStop;
       if (!dt) return;
       this.spawn(dt);
+      if (this.bossIntro) {
+        p.dashBuffer = 0;
+        return;
+      }
       if (this.updatePlayer(dt, input)) return;
       if (this.phase !== "battle") return;
       this.updateProps(dt);
@@ -3692,13 +3779,79 @@
     ctx.restore();
   }
 
+  function drawBossIntro(ctx, intro, w, h) {
+    const { title, sub, seal, accent } = K.bossIntros[intro.key];
+    const elapsed = intro.total - intro.timer;
+    const opening = K.clamp(elapsed / .16, 0, 1);
+    const closing = K.clamp(intro.timer / .17, 0, 1);
+    const reveal = (1 - (1 - opening) ** 3) * closing;
+    const scale = Math.min(w / 720, h / 340);
+    const bar = h * .12 * reveal;
+    ctx.save();
+    ctx.globalAlpha = reveal;
+    ctx.fillStyle = "#09070db0";
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = "#050407";
+    ctx.fillRect(0, 0, w, bar);
+    ctx.fillRect(0, h - bar, w, bar);
+    ctx.translate(w / 2, h / 2);
+    ctx.scale(scale, scale);
+    ctx.rotate(-.045);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(-340, -106, 680 * reveal, 212);
+    ctx.clip();
+    const paper = ctx.createLinearGradient(-312, -80, 312, 80);
+    paper.addColorStop(0, "#241b1a");
+    paper.addColorStop(.28, "#3f3229");
+    paper.addColorStop(.56, "#171419");
+    paper.addColorStop(1, "#30201d");
+    shape(ctx, paper, -333, -69, -285, -85, 325, -78, 306, 70, 254, 82, -320, 78);
+    for (let i = 0; i < 46; i++) {
+      const x = -307 + i * 13.4;
+      const y = (i * 43 % 139) - 69;
+      ctx.fillStyle = i % 3 ? "#c69e6b23" : "#08050970";
+      ctx.fillRect(x, y, 9 + i % 19, i % 4 ? 1 : 2);
+    }
+    ctx.strokeStyle = "#cc9d6480";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(-303, -68, 598, 137);
+    const bladeX = -346 + 698 * Math.min(1, elapsed / .27);
+    shape(ctx, accent + "65", -326, 54, bladeX, 31, bladeX - 90, 47, -326, 58);
+    shape(ctx, accent, -318, 55, bladeX, 35, bladeX - 52, 43);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = accent;
+    ctx.font = '700 20px "Songti SC", SimSun, serif';
+    ctx.fillText(sub, -31, -46, 456);
+    ctx.font = '900 75px "Kaiti SC", KaiTi, serif';
+    ctx.fillStyle = "#0b070a";
+    ctx.fillText(title, -26, 9, 420);
+    ctx.fillStyle = "#fff0cc";
+    ctx.fillText(title, -31, 4, 420);
+    ctx.translate(233, 0);
+    ctx.rotate(.09);
+    ctx.fillStyle = "#8f302d";
+    ctx.fillRect(-40, -40, 80, 80);
+    ctx.strokeStyle = "#f6a182";
+    ctx.strokeRect(-36, -36, 72, 72);
+    ctx.fillStyle = "#ffe1c0";
+    ctx.font = '900 29px "Kaiti SC", KaiTi, serif';
+    ctx.fillText(seal[0], 0, -15);
+    ctx.fillText(seal[1], 0, 16);
+    ctx.restore();
+    ctx.restore();
+  }
+
   K.draw = (ctx, game, idleTime, idleStage, battleVisible) => {
     const stage = game ? game.stage : idleStage;
     const camera = game ? game.camera : { x: -K.view.w / 2, y: -K.view.h / 2 };
     const time = game ? game.time : idleTime;
     const shake = game ? game.shake : 0;
-    const offsetX = -camera.x + Math.sin(time * 119) * shake;
-    const offsetY = -camera.y + Math.cos(time * 91) * shake * .65;
+    const intro = game && game.bossIntro;
+    const weatherTime = game ? time + game.bossIntroTime : time;
+    const offsetX = -camera.x + Math.sin(weatherTime * 119) * shake;
+    const offsetY = -camera.y + Math.cos(weatherTime * 91) * shake * .65;
     const { w, h } = K.view;
     const zoom = 1 + (game ? .048 * game.cameraZoom ** 2 : 0);
     const worldX = w / 2 * (1 - zoom) + offsetX * zoom;
@@ -3708,7 +3861,7 @@
     ctx.save();
     ctx.translate(worldX, worldY);
     ctx.scale(zoom, zoom);
-    A.floor(ctx, camera, time);
+    A.floor(ctx, camera, weatherTime);
     if (game) {
       for (const zone of game.frostZones) {
         ctx.save();
@@ -3816,6 +3969,7 @@
     if (battleVisible && game.phase === "battle" && (game.intent >= 100 || game.intentBurst > 0)) {
       intentFrame(ctx, time, game.intentBurst, w, h);
     }
+    if (battleVisible && intro) drawBossIntro(ctx, intro, w, h);
   };
 
   K.Game = Game;

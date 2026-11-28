@@ -616,7 +616,86 @@ h1 {
   text-decoration: none;
 }
 .lacquer-button:hover, .lacquer-button:focus-visible { border-color: var(--gold); }
-#btn-seals { margin-top: .85cqw; }
+#home-tools, .collection-tools {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+#home-tools { margin-top: .85cqw; }
+#home-tools button, #collection-panel button { min-height: 36px; }
+#btn-dojo { position: relative; }
+#btn-dojo.has-upgrade::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #ffcf74;
+  box-shadow: 0 0 7px #ffbd61;
+}
+#overlay:has(#collection-panel:not([hidden])) { grid-template-rows: minmax(0, 1fr); }
+#collection-panel { margin-top: 10px; font-size: clamp(12px, 1.35cqw, 16px); }
+#collection-panel button:disabled { opacity: .56; cursor: default; }
+#collection-panel [aria-pressed="true"] {
+  border-color: var(--gold);
+  background: #633330;
+  color: #fff0cd;
+}
+#dojo-balance {
+  padding: .42em .7em;
+  border: 1px solid var(--gold-line);
+  background: #35241f;
+  color: var(--pale-gold);
+  font-weight: 700;
+}
+.collection-note { margin: 7px 0; color: #d4b8a8; }
+.collection-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 152px), 1fr));
+  gap: 7px;
+  margin-top: 8px;
+}
+.collection-card {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  gap: 4px;
+  padding: 8px;
+  text-align: left;
+  color: #d5c0b5;
+  border: 1px solid #604449;
+  background: #201923;
+  overflow-wrap: anywhere;
+}
+.collection-card.collected { border-color: #a7745a; background: linear-gradient(148deg, #38242c, #1e1a24); }
+.collection-card strong { color: var(--pale-gold); }
+.collection-card small { color: #e1ac89; font-size: .9em; }
+.collection-card p { margin: 0; line-height: 1.4; }
+.dojo-grid .collection-card { grid-template-rows: auto 1fr auto; }
+.dojo-grid .collection-card button { justify-self: start; margin-top: 3px; }
+.enemy-mark {
+  display: inline-block;
+  width: .65em;
+  height: .65em;
+  border-radius: 50%;
+  background: var(--mark);
+}
+.codex-slot { margin: 12px 0 0; color: #e3aa81; font-size: 1em; text-align: left; }
+.clear-matrix { width: 100%; margin-top: 8px; table-layout: fixed; border-collapse: collapse; }
+.clear-matrix :is(th, td) {
+  padding: .55em .2em;
+  border: 1px solid #604449;
+  background: #201923;
+  overflow-wrap: anywhere;
+}
+.clear-matrix th { color: var(--pale-gold); background: #392731; }
+.clear-matrix .ronin-clear { color: #a8e5e9; background: #172e37; }
+.clear-matrix .shura-clear { color: #ffe295; background: #483321; }
 #seal-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -760,7 +839,8 @@ h1 {
   .seal-card strong { font-size: max(12px, 1.45cqw); }
   .choice strong, .weapon-select .weapon-card strong { font-size: max(13px, 1.85cqw); }
   #run-select span { padding: 7px 12px; }
-  #btn-reroll, #btn-seals { min-height: 36px; }
+  #btn-reroll { min-height: 36px; }
+  #home-tools button, #collection-panel button { min-height: 44px; }
   .choice { min-height: 44px; }
   .choice:active { border-color: var(--gold); }
 
@@ -772,9 +852,11 @@ h1 {
       align-items: center;
       column-gap: 8px;
     }
-    .weapon-select :is(#challenge-banner, #eyebrow, h1, #description, #run-select, #choices, #main-quest) { grid-column: 1 / -1; }
-    .weapon-select :is(#records, #btn-seals, #controls) { order: 1; }
-    .weapon-select #main-quest { margin-top: 2px; }
+    .weapon-select :is(#challenge-banner, #eyebrow, h1, #description, #run-select, #choices, #controls) { grid-column: 1 / -1; }
+    .weapon-select #main-quest { grid-column: 1; order: 1; margin-top: 2px; }
+    .weapon-select #home-tools { grid-column: 2; order: 2; }
+    .weapon-select #records { grid-column: 3; order: 3; }
+    .weapon-select #controls { order: 4; }
     #journey-bar { margin-bottom: 3px; }
     .journey-node { --node-size: 16px; height: 20px; }
     #slot-strip { margin-bottom: 4px; }
@@ -788,9 +870,14 @@ h1 {
     #run-select span { padding: 4px 10px; }
     .weapon-select #choices { gap: 5px; }
     .weapon-select .weapon-card { gap: 2px; padding: 3px; line-height: 1.2; }
+    .weapon-select:not(.locked-kit) .weapon-card {
+      grid-template-columns: minmax(26px, 24%) minmax(0, 1fr);
+      align-items: center;
+    }
+    .weapon-select:not(.locked-kit) .weapon-card svg { grid-row: 1 / 4; width: 100%; }
     .weapon-card svg { width: clamp(34px, 12vh, 70px); }
     #records, #controls { margin-top: 3px; }
-    #btn-seals, #btn-reroll { margin-top: 3px; }
+    #home-tools, #btn-reroll { margin-top: 3px; }
     .choice.blessing-card { min-height: 80px; padding: 5px; }
   }
 

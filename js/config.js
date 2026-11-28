@@ -101,6 +101,49 @@ window.Katana = window.Katana || {};
     boss: { hp: 2750, speed: 95, r: 31, color: "#e34f45", name: "赤鬼大将" },
     sword_saint: { hp: 3800, speed: 112, r: 27, color: "#d9f1ff", name: "白银剑圣" }
   };
+  K.bossIntros = {
+    hime: { title: "花伞鬼姬", sub: "第一幕 · 暮樱庭守幕妖姬", seal: "参上", accent: "#ff7aa2" },
+    miniboss: { title: "雷切影将", sub: "第二幕 · 雷雨院御雷鬼将", seal: "降临", accent: "#6fe3ff" },
+    boss: { title: "赤鬼大将", sub: "第三幕 · 赤月阵血月霸主", seal: "破阵", accent: "#ff5a4f" },
+    sword_saint: { title: "白银剑圣", sub: "第四幕 · 雪夜天守终幕剑豪", seal: "拔刀", accent: "#c8eeff" }
+  };
+  K.codexOrder = [
+    "ronin", "archer", "oni_bomb", "shield_oni", "paper_doll", "hime",
+    "mage", "shadow_ninja", "thunder_drum", "miniboss", "musketeer", "boss", "snow_fox", "sword_saint"
+  ];
+  K.codexTips = {
+    ronin: { name: "妖刀浪人", court: "暮樱庭", tip: "看见挥刀蓄势就侧移，待刀落后反击。" },
+    archer: { name: "骸骨弓手", court: "暮樱庭", tip: "沿掩体接近，或用一闪弹回箭矢。" },
+    oni_bomb: { name: "爆炎小鬼", court: "暮樱庭", tip: "引燃引信后立刻离开爆炸圈。" },
+    shield_oni: { name: "铁盾鬼", court: "暮樱庭", tip: "从背后切入，或用居合太刀、破魔重弓打穿正面铁盾。" },
+    paper_doll: { court: "暮樱庭", tip: "先切后排，解除纸偶给周围妖怪施加的 45% 减伤结界。" },
+    hime: { court: "暮樱庭", tip: "避开伞阵与旋风，在扇弹间穿行或一闪弹反。" },
+    mage: { name: "妖术师", court: "雷雨院", tip: "横移避开法弹，趁施法间隙贴近。" },
+    shadow_ninja: { name: "影忍", court: "雷雨院", tip: "一闪可以打断影忍的蓄势或突进。" },
+    thunder_drum: { court: "雷雨院", tip: "见紫环即横向机动，离开落雷预警圈。" },
+    miniboss: { court: "雷雨院", tip: "横移躲过冲锋，远离紫色落雷圈再反击。" },
+    musketeer: { court: "赤月阵", tip: "红线急闪时一闪，可打出 1.75× 伤害的完美狙反。" },
+    boss: { court: "赤月阵", tip: "保持横向机动避开重斩与冲锋，狂化后留好一闪。" },
+    snow_fox: { court: "雪夜天守", tip: "触发暖炉，融掉周围的霜冻冰阵。" },
+    sword_saint: { court: "雪夜天守", tip: "离开居合预警线，预留一闪应对剑圣极意。" }
+  };
+  K.dojoPerks = {
+    opening_souls: { name: "薪火初燃", icon: "🔥", costs: [18, 36, 60], bonus: [0, 12, 24, 36],
+      detail: "每局开局额外获得 12 / 24 / 36 魂火。" },
+    extra_reroll: { name: "剑道明镜", icon: "🎲", costs: [25, 55],
+      detail: "每局初始免费刀魂刷新 +1 / +2 次。" },
+    parry_window: { name: "见切心眼", icon: "✦", costs: [22, 44, 72], bonus: [0, 4, 8, 12],
+      detail: "一闪弹反半径 +4 / +8 / +12px。" },
+    blade_start: { name: "初阵带意", icon: "⚡", costs: [24, 52], bonus: [0, 18, 35],
+      detail: "每关开局至少有 18 / 35 剑意，已有更高剑意时保留。" },
+    interlude_blessing: { name: "隐居秘缘", icon: "🍵", costs: [30, 65], bonus: [
+      { altar: 0, tea: 0, forge: 0, reroll: 0, waiveShield: false },
+      { altar: 15, tea: 10, forge: 20, reroll: 1, waiveShield: false },
+      { altar: 30, tea: 20, forge: 30, reroll: 1, waiveShield: true }
+    ], detail: "妖坛额外 +15 / +30 魂火；茶屋额外 +10 / +20 魂火及 1 次免费刷新；刀炉额外 +20 / +30 魂火，二阶免扣盾。" },
+    heirloom_soul: { name: "家传铭魂", icon: "🗡️", costs: [85],
+      detail: "第 1 关开战前，从 3 枚不同槽位的 Lv.1 刀魂中选 1 枚。" }
+  };
   K.waves = [
     [
       { ronin: 8, archer: 1 },

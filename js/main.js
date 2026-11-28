@@ -13,6 +13,8 @@
     dash: byId("btn-dash"), dashTitle: byId("dash-title"), dashMask: byId("dash-mask"), dashCount: byId("dash-count"),
     announcement: byId("announcement"), overlay: byId("overlay"), eyebrow: byId("eyebrow"),
     heading: byId("heading"), description: byId("description"), choices: byId("choices"), difficulty: byId("difficulty"),
+    panel: byId("panel"), collection: byId("collection-panel"), homeTools: byId("home-tools"),
+    dojoButton: byId("btn-dojo"), codexButton: byId("btn-codex"),
     runSelect: byId("run-select"), heroes: byId("hero-select"), heroDetail: byId("hero-detail"),
     challengeBanner: byId("challenge-banner"), challengeStatus: byId("challenge-status"), free: byId("btn-free"),
     reroll: byId("btn-reroll"), journey: byId("journey-bar"), slots: byId("slot-strip"), quest: byId("main-quest"),
@@ -27,6 +29,8 @@
   const recordKey = "katanadash_records_v11";
   const dailyRecordKey = "katanadash_daily_v20";
   const sealKey = "katanadash_seals_v16";
+  const dojoKey = "katanadash_dojo_v23";
+  const codexKey = "katanadash_codex_v23";
   const records = { ronin: { wins: 0, parries: 0, wave: 0 }, shura: { wins: 0, parries: 0, wave: 0 } };
   const dailyRecords = new Map();
   const seals = new Set();
@@ -66,6 +70,88 @@
     // The seal collection remains usable for this session.
   }
 
+  function readSave(key) {
+    try {
+      return JSON.parse(localStorage.getItem(key)) ?? {};
+    } catch {
+      return {};
+    }
+  }
+
+  function writeSave(key, value) {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch {
+      // Progress remains available for this session.
+    }
+  }
+
+  const count = value => Number.isSafeInteger(value) && value > 0 ? value : 0;
+  const dojoBalance = value => Number.isInteger(value) ? K.clamp(value, 0, 999999) : 0;
+  const savedDojo = readSave(dojoKey);
+  const dojo = { honor: dojoBalance(savedDojo.honor), spent: 0, perks: {}, pure: savedDojo.pure === true };
+  for (const [id, { costs }] of Object.entries(K.dojoPerks)) {
+    const level = Math.min(costs.length, count(savedDojo.perks?.[id]));
+    if (level) dojo.perks[id] = level;
+    dojo.spent += costs.slice(0, level).reduce((total, cost) => total + cost, 0);
+  }
+  dojo.spent = dojoBalance(dojo.spent);
+
+  function saveDojo() {
+    dojo.honor = dojoBalance(dojo.honor);
+    dojo.spent = dojoBalance(dojo.spent);
+    writeSave(dojoKey, dojo);
+  }
+
+  const codex = { seen: {}, kills: {}, souls: {}, clears: {} };
+  mergeCodex(readSave(codexKey));
+  const legacyProgress = readSave("katanadash_progress");
+  const legacyBosses = legacyProgress.progress?.bosses ?? legacyProgress.bosses;
+  let codexDirty = false;
+  for (const { boss } of generals) {
+    const legacySlain = Array.isArray(legacyBosses) ? legacyBosses.includes(boss) : legacyBosses?.[boss];
+    if ((slainBosses.has(boss) || legacySlain) && !codex.kills[boss]) {
+      codex.seen[boss] = true;
+      codex.kills[boss] = 1;
+      codexDirty = true;
+    }
+  }
+
+  function mergeCodex(saved) {
+    for (const id of K.codexOrder) {
+      const kills = Math.max(codex.kills[id] ?? 0, count(saved.kills?.[id]));
+      if (kills) codex.kills[id] = kills;
+      if (kills || saved.seen?.[id] === true) codex.seen[id] = true;
+    }
+    for (const [id, card] of Object.entries(K.soulCards)) {
+      const level = Math.min(3, count(saved.souls?.[id]));
+      if (card.slot && level > (codex.souls[id] ?? 0)) codex.souls[id] = level;
+    }
+    for (const hero of Object.keys(K.heroes)) {
+      for (const weapon of Object.keys(K.weapons)) {
+        const id = `${hero}:${weapon}`;
+        const rank = saved.clears?.[id];
+        if (rank === "shura" || (rank === "ronin" && !codex.clears[id])) codex.clears[id] = rank;
+      }
+    }
+  }
+
+  function flushCodex() {
+    if (!codexDirty) return;
+    mergeCodex(readSave(codexKey));
+    writeSave(codexKey, codex);
+    codexDirty = false;
+  }
+
+  function queueCodexSave() {
+    if (codexDirty) return;
+    codexDirty = true;
+    queueMicrotask(flushCodex);
+  }
+
+  flushCodex();
+  window.addEventListener("pagehide", flushCodex);
+
   let game = null;
   let idleStage;
   let mode = "home";
@@ -88,6 +174,7 @@
   let soulCount = -1;
   let announceUntil = 0;
   let resultUntil = 0;
+  let posterTrigger = null;
   let sealNoticeActive = false;
   let dashQueued = false;
   let dashPressTimer = 0;
@@ -381,7 +468,8 @@
     ui.free.hidden = true;
     ui.overlay.classList.remove("locked-kit");
     ui.reroll.hidden = mode !== "blessing";
-    ui.sealButton.hidden = mode !== "home";
+    ui.homeTools.hidden = mode !== "home";
+    ui.collection.hidden = mode !== "dojo" && mode !== "codex";
     ui.sealGrid.hidden = mode !== "seals";
     ui.journey.hidden = mode !== "blessing" && mode !== "pause" && mode !== "interlude";
     ui.slots.hidden = ui.forge.hidden = mode !== "blessing";
@@ -438,14 +526,16 @@
       }
       button.addEventListener("click", () => {
         K.audio.unlock();
-        action();
+        action(button);
       });
       ui.choices.append(button);
     }
+    ui.panel.scrollTop = 0;
   }
 
   function home() {
     mode = "home";
+    if (game) game.bossIntro = null;
     game = null;
     idleStage = K.arena.setStage(1);
     K.audio.music(false, false);
@@ -465,8 +555,10 @@
           home();
           return;
         }
+        const pureMode = dojo.pure || Boolean(kit);
         game = new K.Game(id, selectedDifficulty, change, {
-          hero: kit ? kit.hero : heroId, seed: kit?.seed, trial: activeTrial
+          hero: kit ? kit.hero : heroId, seed: kit?.seed, trial: activeTrial,
+          perks: pureMode ? {} : dojo.perks, pureMode
         });
         shareSeed = game.seed ?? Math.floor(Math.random() * 4294967296);
         healthKey = ammoKey = dashKey = waveKey = intentKey = "";
@@ -479,9 +571,10 @@
     const touchControls = "触屏左下固定摇杆 · 右半轻点一闪";
     const controls = touchScreen.matches ? touchControls :
       `WASD / 方向键 / 拖拽移动　·　空格 / Shift 一闪　·　Esc 暂停　·　${touchControls}`;
-    const description = trial
+    const scenario = trial
       ? `📅 今日试炼 · ${trial.date} · ${selectedHero.short} + ${K.weapons[trial.weapon].name} · ${trial.affix.label}`
       : "赤月降临 · 拔刀斩四将，破四幕十二阵";
+    const description = `${scenario} · ${kit ? "固定种子强制纯粹" : dojo.pure ? "纯粹模式已开启" : "今日试炼与固定种子挑战强制纯粹"}`;
     menu("K A T A N A D A S H", "一闪", description, choices,
       trial ? dailyRecordLine(trial.date) : recordLine(selectedDifficulty), controls);
     ui.overlay.classList.toggle("locked-kit", Boolean(kit));
@@ -493,7 +586,13 @@
       setChallengeStatus("已载入好友挑战 · 点击即刻迎战");
       ui.free.hidden = false;
     }
-    ui.sealButton.textContent = `印章图鉴 ${seals.size} / ${Object.keys(K.seals).length}`;
+    const affordable = Object.entries(K.dojoPerks).some(([id, { costs }]) => {
+      const nextCost = costs[dojo.perks[id] ?? 0];
+      return nextCost <= dojo.honor;
+    });
+    ui.dojoButton.classList.toggle("has-upgrade", affordable);
+    ui.dojoButton.setAttribute("aria-label", affordable ? "道场，可修行" : "道场");
+    ui.sealButton.textContent = `印章 ${seals.size}/${Object.keys(K.seals).length}`;
   }
 
   for (const [id, hero] of Object.entries(K.heroes)) {
@@ -544,6 +643,137 @@
   }
 
   ui.sealButton.addEventListener("click", showSeals);
+  ui.dojoButton.addEventListener("click", () => showDojo(false));
+  ui.codexButton.addEventListener("click", showCodex);
+
+  function showDojo(fromResult) {
+    mode = "dojo";
+    menu("局外修行", "武士道场", "今日试炼与固定种子挑战自动启用纯粹模式。",
+      [[fromResult ? "返回结算" : "返回首页", "", fromResult ? result : () => { home(); ui.dojoButton.focus(); }]]);
+    ui.collection.innerHTML = `
+      <div class="collection-tools">
+        <span id="dojo-balance" aria-live="polite"></span>
+        <button type="button" class="lacquer-button" id="dojo-pure" aria-pressed="${dojo.pure}">纯粹模式</button>
+        <button type="button" class="lacquer-button" id="dojo-refund">洗点返还</button>
+      </div>
+      <p class="collection-note">开启纯粹模式后，下一局停用全部道场天赋。</p>
+      <div class="collection-grid dojo-grid"></div>`;
+    const pure = byId("dojo-pure");
+    const refund = byId("dojo-refund");
+    const grid = ui.collection.querySelector(".dojo-grid");
+    const cards = Object.entries(K.dojoPerks).map(([id, perk]) => {
+      const card = document.createElement("article");
+      card.className = "collection-card";
+      card.innerHTML = `<strong>${perk.icon} ${perk.name}</strong><p>${perk.detail}</p>
+        <button type="button" class="lacquer-button" aria-label="修行${perk.name}"></button>`;
+      const button = card.lastElementChild;
+      button.addEventListener("click", () => {
+        const level = dojo.perks[id] ?? 0;
+        const price = perk.costs[level];
+        dojo.perks[id] = level + 1;
+        dojo.honor -= price;
+        dojo.spent += price;
+        update();
+      });
+      grid.append(card);
+      return { id, perk, card, button };
+    });
+    function update() {
+      saveDojo();
+      render();
+    }
+    function render() {
+      byId("dojo-balance").textContent = `修行印 ${dojo.honor}　·　已投入 ${dojo.spent}`;
+      pure.setAttribute("aria-pressed", dojo.pure);
+      pure.textContent = `纯粹模式 ${dojo.pure ? "开" : "关"}`;
+      refund.disabled = !dojo.spent;
+      for (const { id, perk, card, button } of cards) {
+        const level = dojo.perks[id] ?? 0;
+        const price = perk.costs[level];
+        card.classList.toggle("collected", level > 0);
+        button.textContent = `Lv.${level}/${perk.costs.length} · ${price ? `${price} 印` : "已满阶"}`;
+        button.disabled = !price || dojo.honor < price;
+      }
+    }
+    pure.addEventListener("click", () => {
+      dojo.pure = !dojo.pure;
+      update();
+    });
+    refund.addEventListener("click", () => {
+      dojo.honor += dojo.spent;
+      dojo.spent = 0;
+      dojo.perks = {};
+      update();
+    });
+    render();
+  }
+
+  function showCodex() {
+    mode = "codex";
+    menu("征途见闻", "百鬼与兵装图鉴", "",
+      [["返回首页", "", () => { home(); ui.codexButton.focus(); }]]);
+    const soulEntries = Object.entries(K.soulCards).filter(([, card]) => card.slot);
+    const tabs = [
+      [`百鬼录 ${Object.keys(codex.seen).length}/${K.codexOrder.length}`, drawMonsters],
+      [`十五斩阵 ${Object.keys(codex.clears).length}/15`, drawClears],
+      [`刀魂谱 ${Object.keys(codex.souls).length}/${soulEntries.length}`, drawSouls]
+    ];
+    ui.collection.innerHTML = '<div class="collection-tools" role="group" aria-label="图鉴分类"></div><div id="codex-content"></div>';
+    const tabBar = ui.collection.firstElementChild;
+    const content = byId("codex-content");
+    for (const [label, draw] of tabs) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "lacquer-button";
+      button.textContent = label;
+      button.setAttribute("aria-controls", content.id);
+      button.setAttribute("aria-pressed", "false");
+      button.addEventListener("click", () => {
+        for (const tab of tabBar.children) tab.setAttribute("aria-pressed", tab === button);
+        content.innerHTML = draw();
+      });
+      tabBar.append(button);
+    }
+    const firstTab = tabBar.firstElementChild;
+    firstTab.click();
+    firstTab.focus({ preventScroll: true });
+
+    function drawMonsters() {
+      return `<div class="collection-grid">${K.codexOrder.map(id => {
+        const enemy = K.enemies[id];
+        const { name, court, tip } = K.codexTips[id];
+        const seen = codex.seen[id];
+        return `<article class="collection-card ${seen ? "collected" : ""}">
+          <strong><i class="enemy-mark" style="--mark:${enemy.color}"></i> ${enemy.name ?? name}</strong>
+          <small>${court}${seen ? ` · 斩杀 ${codex.kills[id] ?? 0}` : ""}</small>
+          <p>${seen ? tip : "尚未遭遇 · 待探"}</p>
+        </article>`;
+      }).join("")}</div>`;
+    }
+
+    function drawClears() {
+      const weapons = Object.entries(K.weapons);
+      return `<table class="clear-matrix" aria-label="十五斩阵"><thead><tr><th scope="col">武士</th>
+        ${weapons.map(([, w]) => `<th scope="col">${w.name}</th>`).join("")}</tr></thead>
+        <tbody>${Object.entries(K.heroes).map(([id, hero]) => `<tr><th scope="row">${hero.short}</th>
+          ${weapons.map(([weapon]) => {
+            const rank = codex.clears[`${id}:${weapon}`];
+            return rank === "shura" ? '<td class="shura-clear">修罗金印</td>' :
+              rank === "ronin" ? '<td class="ronin-clear">浪人印</td>' : "<td>未破</td>";
+          }).join("")}</tr>`).join("")}</tbody></table>`;
+    }
+
+    function drawSouls() {
+      return soulSlots.map(([slot, { name, icon }]) => `<h2 class="codex-slot">${icon} ${name}</h2><div class="collection-grid">
+        ${soulEntries.filter(([, card]) => card.slot === slot).map(([id, card]) => {
+          const level = codex.souls[id];
+          return `<article class="collection-card ${level ? "collected" : ""}">
+            <strong>${card.icon} ${card.title}</strong><small>${level ? `最高 Lv.${level}` : "尚未收录"}</small>
+            <p>${card.tiers[(level ?? 1) - 1]}</p>
+          </article>`;
+        }).join("")}</div>`).join("");
+    }
+  }
 
   ui.difficulty.addEventListener("change", () => {
     friend = null;
@@ -568,11 +798,36 @@
     ui.stick.hidden = false;
     ui.pause.hidden = false;
     ui.pause.textContent = "暂停";
-    ui.announcement.hidden = game.time >= announceUntil;
+    ui.announcement.hidden = Boolean(game.bossIntro) || game.time >= announceUntil;
     updateHud();
   }
 
   function change(event, id) {
+    if (event === "seen") {
+      if (!codex.seen[id]) {
+        codex.seen[id] = true;
+        queueCodexSave();
+      }
+      return;
+    }
+    if (event === "kill") {
+      codex.kills[id] = (codex.kills[id] ?? 0) + 1;
+      queueCodexSave();
+      return;
+    }
+    if (event === "soul") {
+      if (id.level > (codex.souls[id.id] ?? 0)) {
+        codex.souls[id.id] = id.level;
+        queueCodexSave();
+      }
+      return;
+    }
+    if (event === "heirloom") {
+      mode = "heirloom";
+      clearInput();
+      showBlessings(game.offered);
+      return;
+    }
     if (event === "seal") {
       unlockSeal(id);
       return;
@@ -609,6 +864,11 @@
     }
     saveRecord(event === "win");
     if (event === "win") {
+      const kit = `${game.heroId}:${game.weapon}`;
+      if (codex.clears[kit] !== "shura" && codex.clears[kit] !== game.difficulty) {
+        codex.clears[kit] = game.difficulty;
+        queueCodexSave();
+      }
       if (!swordSaintWeapons.has(game.weapon)) {
         swordSaintWeapons.add(game.weapon);
         saveSeals();
@@ -616,6 +876,10 @@
       unlockSeal("first_clear");
       if (game.difficulty === "shura") unlockSeal("shura_clear");
       if (swordSaintWeapons.size === Object.keys(K.weapons).length) unlockSeal("all_weapons");
+    }
+    if ((event === "win" || event === "loss") && game.honorEarned) {
+      dojo.honor += game.honorEarned;
+      saveDojo();
     }
     clearInput();
     if (event === "wave") {
@@ -650,6 +914,10 @@
       const detail = replacing ? `替换【${K.soulCards[equipped.id].title}】 · ${tiers[current]}` : tiers[current];
       return [title, detail, () => game.bless(id), { badge: icon, slot, level }];
     });
+    if (mode === "heirloom") {
+      menu("道场传承", "家传铭魂", "选一枚 Lv.1 刀魂，镶嵌后开始第 1 关。", choices);
+      return;
+    }
     const unlocking = game.endless && game.wave === K.waves.length;
     const interlude = !game.endless && game.wave % 3 === 0;
     menu(unlocking ? "无尽修罗" : `${waveLabel()}守住了`, "佩刀镶魂",
@@ -658,11 +926,15 @@
 
   function showInterlude() {
     mode = "interlude";
+    const bonus = game.routeBonus;
+    const forgeGift = bonus.forge ? `道场附赠 ${bonus.forge} 魂火。` : "";
+    const shieldCost = bonus.waiveShield ? "道场免除扣盾代价。" : "下一关开局扣 1 格盾。";
+    const teaGift = bonus.tea ? `道场附赠 ${bonus.tea} 魂火。` : "";
     const choices = [
-      ["🔥 血战妖坛", "立得 55 魂火。下一关剑意获取 +25%，第 2 阵多两名金角精英。", () => game.takeRoute(true)],
+      ["🔥 血战妖坛", `立得 ${55 + bonus.altar} 魂火。下一关剑意获取 +25%，第 2 阵多两名金角精英。`, () => game.takeRoute(true)],
       game.wave === 6
-        ? ["⚔ 古锻刀炉", "随机升阶一枚已镶刀魂。无可升阶时得 40 魂火并补满盾。下一关开局扣 1 格盾。", () => game.takeRoute(false)]
-        : ["🍵 隐世茶屋", "恢复 1 格生命，补满护盾，再得 1 次免费刀魂刷新。", () => game.takeRoute(false)]
+        ? ["⚔ 古锻刀炉", `随机升阶一枚已镶刀魂。无可升阶时得 40 魂火并补满盾。${forgeGift}${shieldCost}`, () => game.takeRoute(false)]
+        : ["🍵 隐世茶屋", `恢复 1 格生命，补满护盾，再得 ${1 + bonus.reroll} 次免费刀魂刷新。${teaGift}`, () => game.takeRoute(false)]
     ];
     menu(`${game.stage.act} · ${game.stage.name}`, "幕间岔路", "选定一条路，踏入下一幕", choices);
   }
@@ -680,11 +952,12 @@
     game.fx.length = 0;
     mode = "settled";
     const heading = won ? "破阵通关" : game.endless ? "无尽止步" : "阵中折刃";
-    const detail = `${game.hero.name} · ${game.rules.name} · ${waveLabel()} · 本局弹反 ${game.parries} 次`;
+    const detail = `${game.hero.name} · ${game.rules.name} · ${waveLabel()} · 本局弹反 ${game.parries} 次 · 修行印 +${game.honorEarned}（余额 ${dojo.honor}）`;
     const choices = [["再战一局", "返回备战", home]];
     if (won) choices.unshift(["踏入无尽修罗", `继承刀魂与锻体，从第 ${K.waves.length + 1} 关继续`, () => game.enterEndless(), { primary: true }]);
     choices.push(["复制挑战链接", game.seed === undefined ? "以本局配置发起固定种子挑战" : "分享本局种子与配置", copyChallenge]);
     choices.push(["生成战绩卷轴", "预览并保存本局战绩", showPoster]);
+    choices.push(["回道场修行", "", () => showDojo(true)]);
     menu(won ? "白银剑圣已倒下" : game.stage.name, heading, detail, choices,
       game.trial ? dailyRecordLine(game.trial.date) : recordLine(game.difficulty));
     if (game.trial) setChallengeStatus(`📅 今日试炼 · ${game.trial.date}`);
@@ -736,7 +1009,7 @@
     return game.wave > 6 ? "雷雨行者" : "暗庭浪人";
   }
 
-  function showPoster() {
+  function showPoster(trigger) {
     const canvas = document.createElement("canvas");
     canvas.width = 960;
     canvas.height = 600;
@@ -812,7 +1085,8 @@
     stamp("一闪", 62, 55, 102, true);
     text("战绩卷轴", 190, 79, 20, gold, 400, 700);
     text(posterTitle(), 185, 137, 53, ivory, 510, 900);
-    text(game.hero.name, 190, 159, 18, gold, 280, 700);
+    const dojoTag = game.pureMode ? "纯粹" : game.dojoLevel ? `道场 Lv.${game.dojoLevel}` : "";
+    text(dojoTag ? `${game.hero.name} · ${dojoTag}` : game.hero.name, 190, 159, 18, gold, 280, 700);
     ink.textAlign = "right";
     const outcome = game.phase === "win" ? "破阵通关" : game.endless ? "无尽止步" : "阵中折刃";
     text(outcome, 896, 145, 21, gold, 154, 700);
@@ -865,6 +1139,7 @@
     const png = canvas.toDataURL("image/png");
     ui.posterImage.src = png;
     ui.posterDownload.href = png;
+    posterTrigger = trigger;
     ui.poster.hidden = false;
     ui.posterClose.focus();
   }
@@ -873,7 +1148,8 @@
     ui.poster.hidden = true;
     ui.posterImage.removeAttribute("src");
     ui.posterDownload.removeAttribute("href");
-    ui.choices.lastElementChild.focus();
+    posterTrigger?.focus({ preventScroll: true });
+    posterTrigger = null;
   }
 
   ui.posterClose.addEventListener("click", closePoster);
@@ -980,7 +1256,7 @@
     }
     ui.boss.hidden = !game.boss || game.boss.hp <= 0;
     if (!ui.boss.hidden) ui.bossFill.style.transform = `scaleX(${game.boss.hp / game.boss.maxHp})`;
-    ui.announcement.hidden = game.time >= announceUntil;
+    ui.announcement.hidden = Boolean(game.bossIntro) || game.time >= announceUntil;
   }
 
   function stopStick() {
@@ -1013,6 +1289,7 @@
   }
 
   function pressDash() {
+    if (game.bossIntro) return;
     K.audio.unlock();
     dashQueued = true;
     ui.dash.classList.add("pressed");
@@ -1096,7 +1373,7 @@
     if (mode !== "battle") return;
     if (moveKeys.has(event.code) || dashKeys.has(event.code)) event.preventDefault();
     if (moveKeys.has(event.code)) keys.add(event.code);
-    if (dashKeys.has(event.code) && !event.repeat) {
+    if (dashKeys.has(event.code) && !event.repeat && !game.bossIntro) {
       K.audio.unlock();
       dashQueued = true;
     }
