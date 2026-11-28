@@ -13,6 +13,16 @@ window.Katana = window.Katana || {};
     ronin: { name: "浪人", health: 4, shields: 2, enemyHp: 1, enemySpeed: 1, tempo: 1 },
     shura: { name: "修罗", health: 3, shields: 1, enemyHp: 1.25, enemySpeed: 1.12, tempo: 1.18 }
   };
+  K.seals = {
+    first_clear: { stamp: "破阵", title: "初破妖阵", desc: "任意难度通关第 9 关赤鬼大将" },
+    shura_clear: { stamp: "修罗", title: "修罗问道", desc: "修罗难度通关第 9 关赤鬼大将" },
+    parry_master: { stamp: "见切", title: "见切宗师", desc: "单局累计弹反达到 20 次" },
+    parry_chain4: { stamp: "连鸣", title: "疾刃连鸣", desc: "触发 4 连弹反" },
+    true_iai_slay: { stamp: "一闪", title: "绝影一闪", desc: "单次真·一闪斩杀 4 名及以上妖魔" },
+    unscathed_boss: { stamp: "无伤", title: "明镜止水", desc: "在第 3 / 6 / 9 关整关零受伤过关" },
+    endless_12: { stamp: "轮回", title: "无尽轮回", desc: "在无尽修罗突破第 12 关" },
+    all_weapons: { stamp: "百兵", title: "百兵皆通", desc: "用全部 5 把武器各至少通关 1 次" }
+  };
   K.weapons = {
     kunai: { name: "苦无", tag: "速射 · 灵动", info: "10 发 · 高速精准投射", clip: 10, interval: .145, swing: .12, speed: 760, damage: 17, radius: 3, range: 510, color: "#c5f5ed" },
     slash: { name: "居合太刀", tag: "穿透 · 破盾", info: "6 发 · 宽弧穿透", clip: 6, interval: .32, swing: .24, speed: 520, damage: 32, radius: 19, range: 450, color: "#c8fff2" },

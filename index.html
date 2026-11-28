@@ -44,16 +44,30 @@
           <label><input type="radio" name="difficulty" value="ronin" checked><span>浪人 · 标准</span></label>
           <label><input type="radio" name="difficulty" value="shura"><span>修罗 · 高难</span></label>
         </fieldset>
+        <div id="seal-grid" hidden></div>
         <div id="choices"></div>
         <button type="button" id="btn-reroll" hidden>换一批（剩余 2）</button>
         <p id="records"></p>
+        <button type="button" id="btn-seals" class="lacquer-button" hidden></button>
         <p id="controls"></p>
       </div>
     </section>
+    <div id="seal-toast" role="status" hidden><span class="seal-mark" aria-hidden="true"></span><span></span></div>
     <aside id="rotate" aria-label="横屏建议">
       <span>建议横屏游玩</span><button id="btn-rotate" type="button">关闭</button>
     </aside>
   </main>
+  <section id="poster-modal" role="dialog" aria-modal="true" aria-labelledby="poster-title" hidden>
+    <div class="poster-panel">
+      <h2 id="poster-title">战绩卷轴</h2>
+      <img id="poster-image" alt="本局战绩卷轴">
+      <p>手机端可长按保存分享</p>
+      <div class="poster-actions">
+        <a id="poster-download" class="lacquer-button" download="katanadash-record.png">下载战绩图</a>
+        <button id="poster-close" type="button" class="lacquer-button">关闭</button>
+      </div>
+    </div>
+  </section>
   <script src="js/audio.js"></script>
   <script src="js/config.js"></script>
   <script src="js/arena.js"></script>

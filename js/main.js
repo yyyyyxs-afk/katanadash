@@ -2,7 +2,7 @@
   const K = window.Katana;
   const byId = id => document.getElementById(id);
   const ui = {
-    game: byId("game"), arena: byId("arena"), hud: byId("hud"), health: byId("health"),
+    arena: byId("arena"), hud: byId("hud"), health: byId("health"),
     ammo: byId("ammo"), wave: byId("wave"), boss: byId("boss"), bossFill: byId("boss-fill"),
     magazine: byId("magazine"), ammoLabel: byId("ammo-label"), reloadTrack: byId("reload-track"), reloadFill: byId("reload-fill"),
     intent: byId("intent"), intentRank: byId("intent-rank"), intentFill: byId("intent-fill"), blessings: byId("blessings-bar"),
@@ -11,12 +11,19 @@
     announcement: byId("announcement"), overlay: byId("overlay"), eyebrow: byId("eyebrow"),
     heading: byId("heading"), description: byId("description"), choices: byId("choices"), difficulty: byId("difficulty"),
     reroll: byId("btn-reroll"),
-    records: byId("records"), controls: byId("controls"), rotate: byId("rotate"), closeRotate: byId("btn-rotate")
+    records: byId("records"), controls: byId("controls"), rotate: byId("rotate"), closeRotate: byId("btn-rotate"),
+    sealButton: byId("btn-seals"), sealGrid: byId("seal-grid"), sealToast: byId("seal-toast"),
+    poster: byId("poster-modal"), posterImage: byId("poster-image"), posterDownload: byId("poster-download"),
+    posterClose: byId("poster-close")
   };
   const ctx = ui.arena.getContext("2d");
   const stickKnob = ui.stick.firstElementChild;
   const recordKey = "katanadash_records_v11";
+  const sealKey = "katanadash_seals_v16";
   const records = { ronin: { wins: 0, parries: 0, wave: 0 }, shura: { wins: 0, parries: 0, wave: 0 } };
+  const seals = new Set();
+  const clearedWeapons = new Set();
+  const sealNotices = [];
   try {
     const saved = JSON.parse(localStorage.getItem(recordKey));
     if (saved) {
@@ -29,6 +36,17 @@
     }
   } catch {
     // Local play still works when browser storage is unavailable.
+  }
+  try {
+    const saved = JSON.parse(localStorage.getItem(sealKey));
+    if (Array.isArray(saved?.seals)) {
+      for (const id of saved.seals) if (Object.hasOwn(K.seals, id)) seals.add(id);
+    }
+    if (Array.isArray(saved?.clearedWeapons)) {
+      for (const id of saved.clearedWeapons) if (Object.hasOwn(K.weapons, id)) clearedWeapons.add(id);
+    }
+  } catch {
+    // The seal collection remains usable for this session.
   }
 
   let game = null;
@@ -48,7 +66,9 @@
   let blessingWave = 0;
   let announceUntil = 0;
   let resultUntil = 0;
+  let sealNoticeActive = false;
   let dashQueued = false;
+  let dashPressTimer = 0;
   let stickPointer = null;
   let originX = 0;
   let originY = 0;
@@ -81,6 +101,46 @@
     } catch {
       // Keep this session's records in memory.
     }
+  }
+
+  function saveSeals() {
+    try {
+      localStorage.setItem(sealKey, JSON.stringify({ seals: [...seals], clearedWeapons: [...clearedWeapons] }));
+    } catch {
+      // Keep this session's seal progress in memory.
+    }
+  }
+
+  function nextSealNotice() {
+    sealNoticeActive = Boolean(sealNotices.length);
+    if (!sealNotices.length) return;
+    const seal = K.seals[sealNotices.shift()];
+    ui.sealToast.firstElementChild.textContent = seal.stamp;
+    ui.sealToast.lastElementChild.textContent = `印章解锁 · ${seal.title}`;
+    ui.sealToast.hidden = false;
+    setTimeout(() => {
+      ui.sealToast.hidden = true;
+      requestAnimationFrame(() => requestAnimationFrame(nextSealNotice));
+    }, 2200);
+  }
+
+  function unlockSeal(id) {
+    if (seals.has(id)) return;
+    seals.add(id);
+    saveSeals();
+    sealNotices.push(id);
+    if (!sealNoticeActive) nextSealNotice();
+  }
+
+  function restoreRecordSeals() {
+    const { ronin, shura } = records;
+    const count = seals.size;
+    if (ronin.wins || shura.wins) seals.add("first_clear");
+    if (shura.wins) seals.add("shura_clear");
+    if (Math.max(ronin.parries, shura.parries) >= 20) seals.add("parry_master");
+    if (Math.max(ronin.wave, shura.wave) > 12) seals.add("endless_12");
+    if (clearedWeapons.size === Object.keys(K.weapons).length) seals.add("all_weapons");
+    if (seals.size !== count) saveSeals();
   }
 
   function recordLine(id) {
@@ -118,6 +178,8 @@
     ui.description.textContent = description;
     ui.difficulty.hidden = mode !== "home";
     ui.reroll.hidden = mode !== "blessing";
+    ui.sealButton.hidden = mode !== "home";
+    ui.sealGrid.hidden = mode !== "seals";
     ui.records.textContent = footer;
     ui.records.hidden = !footer;
     ui.controls.textContent = controls;
@@ -183,8 +245,34 @@
       game.beginWave();
     }, { weapon: id, tag: w.tag }]);
     menu("K A T A N A D A S H", "一闪", `${stage.name} · 选一把武器，破三幕九阵`, choices, recordLine(difficulty),
-      "WASD / 方向键 / 拖拽移动　·　空格 / Shift 一闪　·　Esc 暂停　·　触屏拖动摇杆");
+      "WASD / 方向键 / 拖拽移动　·　空格 / Shift 一闪　·　Esc 暂停　·　触屏左半摇杆 · 右半轻点一闪");
+    ui.sealButton.textContent = `印章图鉴 ${seals.size} / ${Object.keys(K.seals).length}`;
   }
+
+  function showSeals() {
+    mode = "seals";
+    menu("K A T A N A D A S H", "印章图鉴", `已收录 ${seals.size} / ${Object.keys(K.seals).length}`,
+      [["返回首页", "", () => { home(); ui.sealButton.focus(); }]]);
+    ui.sealGrid.replaceChildren();
+    for (const [id, seal] of Object.entries(K.seals)) {
+      const card = document.createElement("article");
+      const mark = document.createElement("span");
+      const title = document.createElement("strong");
+      const desc = document.createElement("small");
+      const unlocked = seals.has(id);
+      card.className = unlocked ? "seal-card unlocked" : "seal-card";
+      mark.className = "seal-mark";
+      mark.textContent = seal.stamp;
+      title.textContent = seal.title;
+      desc.textContent = seal.desc;
+      card.setAttribute("aria-label", `${seal.title}，${unlocked ? "已解锁" : "未解锁"}`);
+      card.append(mark, title, desc);
+      ui.sealGrid.append(card);
+    }
+    ui.choices.firstElementChild.focus();
+  }
+
+  ui.sealButton.addEventListener("click", showSeals);
 
   ui.difficulty.addEventListener("change", () => {
     difficulty = ui.difficulty.querySelector("input:checked").value;
@@ -202,7 +290,11 @@
     updateHud();
   }
 
-  function change(event) {
+  function change(event, id) {
+    if (event === "seal") {
+      unlockSeal(id);
+      return;
+    }
     if (event === "boss") {
       const { type } = game.boss;
       const { name } = K.enemies[type];
@@ -227,6 +319,15 @@
       return;
     }
     saveRecord(event === "win");
+    if (event === "win") {
+      if (!clearedWeapons.has(game.weapon)) {
+        clearedWeapons.add(game.weapon);
+        saveSeals();
+      }
+      unlockSeal("first_clear");
+      if (game.difficulty === "shura") unlockSeal("shura_clear");
+      if (clearedWeapons.size === Object.keys(K.weapons).length) unlockSeal("all_weapons");
+    }
     clearInput();
     if (event === "wave") {
       announceUntil = game.time + 1.25;
@@ -271,8 +372,158 @@
     const detail = `${game.rules.name} · ${waveLabel()} · 本局弹反 ${game.parries} 次`;
     const choices = [["再战一局", "重新选难度和武器", home]];
     if (won) choices.unshift(["踏入无尽修罗", "继承本局祝福，继续闯关", () => game.enterEndless(), { primary: true }]);
+    choices.push(["生成战绩卷轴", "预览并保存本局战绩", showPoster]);
     menu(won ? "赤鬼大将已倒下" : game.stage.name, heading, detail, choices, recordLine(game.difficulty));
   }
+
+  function posterTitle() {
+    const cleared = game.phase === "win" || game.endless;
+    if (game.endless && game.wave >= 12) return "无尽修罗";
+    if (cleared && game.difficulty === "shura") return "修罗剑圣";
+    if (game.parries >= 20) return "见切宗师";
+    if (cleared) return "破阵武士";
+    return game.wave > 6 ? "雷雨行者" : "暗庭浪人";
+  }
+
+  function showPoster() {
+    const canvas = document.createElement("canvas");
+    canvas.width = 960;
+    canvas.height = 600;
+    const ink = canvas.getContext("2d");
+    const serif = '"Kaiti SC", KaiTi, "Songti SC", SimSun, serif';
+    const gold = "#e8bb86";
+    const ivory = "#f4deba";
+    const vermilion = "#b74c43";
+    const text = (value, x, y, size, color, maxWidth, weight = 400) => {
+      ink.font = `${weight} ${size}px ${serif}`;
+      ink.fillStyle = color;
+      ink.fillText(value, x, y, maxWidth);
+    };
+    const line = (x, y, right, color) => {
+      ink.strokeStyle = color;
+      ink.lineWidth = 1;
+      ink.beginPath();
+      ink.moveTo(x, y + .5);
+      ink.lineTo(right, y + .5);
+      ink.stroke();
+    };
+    const stamp = (label, x, y, size, brand = false) => {
+      ink.fillStyle = "#6c262d";
+      ink.fillRect(x, y, size, size);
+      ink.strokeStyle = vermilion;
+      ink.lineWidth = 2;
+      ink.strokeRect(x + 1, y + 1, size - 2, size - 2);
+      ink.strokeStyle = "#ee926d";
+      ink.lineWidth = 1;
+      ink.strokeRect(x + 4.5, y + 4.5, size - 9, size - 9);
+      ink.textAlign = "center";
+      text(label, x + size / 2, y + size * (brand ? .59 : .68), size * .31, ivory, size - 12, 900);
+      if (brand) text("KATANADASH", x + size / 2, y + size * .81, 11, gold, size - 15, 700);
+      ink.textAlign = "left";
+    };
+
+    const paper = ink.createLinearGradient(0, 0, 960, 600);
+    paper.addColorStop(0, "#302023");
+    paper.addColorStop(.52, "#15131a");
+    paper.addColorStop(1, "#291c21");
+    ink.fillStyle = paper;
+    ink.fillRect(0, 0, 960, 600);
+    for (let i = 0; i < 9000; i++) {
+      ink.fillStyle = i % 3 === 0 ? "#efcaa914" : "#07060a38";
+      ink.fillRect(Math.random() * 960, Math.random() * 600, .5 + Math.random() * 3, i % 7 === 0 ? 1.4 : .65);
+    }
+    const halo = ink.createRadialGradient(803, 88, 8, 803, 88, 142);
+    halo.addColorStop(0, "#aa4c3f45");
+    halo.addColorStop(1, "#aa4c3f00");
+    ink.fillStyle = halo;
+    ink.fillRect(661, 0, 284, 230);
+    ink.strokeStyle = "#886052";
+    ink.lineWidth = 1;
+    ink.beginPath();
+    ink.arc(803, 88, 49, -.46, 3.95);
+    ink.stroke();
+    for (const [inset, color] of [[22, gold], [31, vermilion]]) {
+      const right = 960 - inset, bottom = 600 - inset, cut = 15;
+      ink.strokeStyle = color;
+      ink.beginPath();
+      ink.moveTo(inset + cut, inset);
+      ink.lineTo(right - cut, inset);
+      ink.lineTo(right, inset + cut);
+      ink.lineTo(right, bottom - cut);
+      ink.lineTo(right - cut, bottom);
+      ink.lineTo(inset + cut, bottom);
+      ink.lineTo(inset, bottom - cut);
+      ink.lineTo(inset, inset + cut);
+      ink.closePath();
+      ink.stroke();
+    }
+
+    stamp("一闪", 62, 55, 102, true);
+    text("战绩卷轴", 190, 79, 20, gold, 400, 700);
+    text(posterTitle(), 185, 137, 53, ivory, 510, 900);
+    ink.textAlign = "right";
+    const outcome = game.phase === "win" ? "破阵通关" : game.endless ? "无尽止步" : "阵中折刃";
+    text(outcome, 896, 145, 21, gold, 154, 700);
+    ink.textAlign = "left";
+    line(62, 173, 898, vermilion);
+
+    const stats = [
+      ["难度", game.rules.name], ["手持武器", K.weapons[game.weapon].name],
+      ["关卡 · 庭院", `${waveLabel()} · ${game.stage.name}`],
+      ["斩杀妖魔", `${game.kills} 名`], ["弹反 · 最高连弹反", `${game.parries} 次 · ${game.maxParryChain} 连`],
+      ["真·一闪", `${game.ultimates} 次`]
+    ];
+    for (const [i, [label, value]] of stats.entries()) {
+      const x = 62 + i % 3 * 284;
+      const y = 188 + Math.floor(i / 3) * 73;
+      ink.fillStyle = "#110e1694";
+      ink.fillRect(x, y, 268, 64);
+      text(label, x + 12, y + 21, 15, gold, 244);
+      text(value, x + 12, y + 49, 23, ivory, 244, 700);
+    }
+
+    line(62, 341, 898, vermilion);
+    text("本局构筑", 62, 370, 22, gold, 240, 700);
+    const build = [...game.blessings];
+    const shown = build.length > 9 ? build.slice(0, 8) : build;
+    for (const [i, [id, level]] of shown.entries()) {
+      const { title, category } = K.blessings[id];
+      const x = 62 + i % 3 * 284;
+      const y = 404 + Math.floor(i / 3) * 32;
+      text(categoryNames[category], x, y, 14, "#db967d", 35);
+      text(`${title}  Lv.${level}`, x + 43, y, 19, ivory, 217);
+    }
+    if (!build.length) text("本局未获得永久祝福", 62, 404, 18, ivory, 350);
+    if (shown.length < build.length) text(`+${build.length - shown.length}`, 630, 468, 19, gold, 110, 700);
+
+    line(62, 493, 810, vermilion);
+    text(`朱砂印章  ${seals.size} / ${Object.keys(K.seals).length}`, 62, 540, 19, gold, 175, 700);
+    let sealX = 238;
+    for (const [id, seal] of Object.entries(K.seals)) {
+      if (!seals.has(id)) continue;
+      stamp(seal.stamp, sealX, 509, 42);
+      sealX += 51;
+    }
+    stamp("剑铭", 828, 487, 70);
+
+    const png = canvas.toDataURL("image/png");
+    ui.posterImage.src = png;
+    ui.posterDownload.href = png;
+    ui.poster.hidden = false;
+    ui.posterClose.focus();
+  }
+
+  function closePoster() {
+    ui.poster.hidden = true;
+    ui.posterImage.removeAttribute("src");
+    ui.posterDownload.removeAttribute("href");
+    ui.choices.lastElementChild.focus();
+  }
+
+  ui.posterClose.addEventListener("click", closePoster);
+  ui.poster.addEventListener("click", event => {
+    if (event.target === ui.poster) closePoster();
+  });
 
   function pause() {
     if (mode === "battle") {
@@ -397,11 +648,25 @@
     return { x: x / length, y: y / length, dash };
   }
 
+  function pressDash() {
+    K.audio.unlock();
+    dashQueued = true;
+    ui.dash.classList.add("pressed");
+    clearTimeout(dashPressTimer);
+    dashPressTimer = setTimeout(() => ui.dash.classList.remove("pressed"), 120);
+  }
+
   ui.arena.addEventListener("pointerdown", event => {
-    if (mode !== "battle" || stickPointer !== null || event.button !== 0) return;
+    if (mode !== "battle" || event.button !== 0) return;
+    const rect = ui.arena.getBoundingClientRect();
+    if (event.pointerType === "touch" && event.clientX - rect.left >= rect.width * .56) {
+      event.preventDefault();
+      pressDash();
+      return;
+    }
+    if (stickPointer !== null) return;
     event.preventDefault();
     K.audio.unlock();
-    const rect = ui.game.getBoundingClientRect();
     stickPointer = event.pointerId;
     originX = event.clientX;
     originY = event.clientY;
@@ -429,16 +694,24 @@
   ui.dash.addEventListener("pointerdown", event => {
     event.preventDefault();
     event.stopPropagation();
-    if (event.button === 0 && mode === "battle") {
-      K.audio.unlock();
-      dashQueued = true;
-    }
+    if (event.button === 0 && mode === "battle") pressDash();
   });
   ui.dash.addEventListener("click", event => {
-    if (event.detail === 0 && mode === "battle") dashQueued = true;
+    if (event.detail === 0 && mode === "battle") pressDash();
   });
   window.addEventListener("keydown", event => {
-    if (event.code === "Escape") {
+    const escape = event.key === "Escape" || event.code === "Escape";
+    if (!ui.poster.hidden) {
+      if (escape) {
+        event.preventDefault();
+        closePoster();
+      } else if (event.key === "Tab" || event.code === "Tab") {
+        event.preventDefault();
+        (document.activeElement === ui.posterClose ? ui.posterDownload : ui.posterClose).focus();
+      }
+      return;
+    }
+    if (escape) {
       event.preventDefault();
       if (!event.repeat) pause();
       return;
@@ -499,6 +772,7 @@
     requestAnimationFrame(frame);
   }
 
+  restoreRecordSeals();
   home();
   resize();
   requestAnimationFrame(frame);

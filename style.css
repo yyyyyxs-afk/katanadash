@@ -209,7 +209,9 @@ button:focus-visible { outline: 2px solid #ffd7a5; outline-offset: 3px; }
   box-shadow: 0 0 1.4cqw #e2473e55, inset 0 0 .9cqw #ffbd7644;
   font: 800 2.25cqw/1 serif;
   touch-action: none;
+  transition: transform .12s ease, filter .12s ease;
 }
+#btn-dash.pressed { transform: scale(.9); filter: brightness(1.28); }
 #btn-dash span, #btn-dash small { position: relative; pointer-events: none; }
 #btn-dash.ultimate-ready {
   border-color: var(--pale-gold);
@@ -355,6 +357,111 @@ h1 {
 #btn-reroll:disabled { opacity: .48; cursor: default; }
 #records, #controls { margin: 1.35cqw 0 0; }
 #controls { color: #bd9d92; }
+.lacquer-button {
+  display: inline-block;
+  padding: .42em .9em;
+  border: 1px solid var(--gold-line);
+  border-inline: 3px double var(--red-line);
+  background: linear-gradient(160deg, #492630, var(--ink));
+  color: var(--pale-gold);
+  font-size: clamp(10px, 1.45cqw, 18px);
+  text-decoration: none;
+}
+.lacquer-button:hover, .lacquer-button:focus-visible { border-color: var(--gold); }
+#btn-seals { margin-top: .85cqw; }
+#seal-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: .75cqw;
+  margin-bottom: 1cqw;
+}
+.seal-card {
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  gap: .35cqw;
+  padding: .6cqw .55cqw;
+  border: 1px solid #48414a;
+  background: #1c1921;
+  color: #cabfc5;
+}
+.seal-card.unlocked { border-color: #744348; background: linear-gradient(145deg, #382027, #1b141c); color: var(--pale-gold); }
+.seal-card strong { font-size: clamp(10px, 1.45cqw, 19px); }
+.seal-card small { color: #c8b4a7; font-size: clamp(8px, 1.13cqw, 15px); line-height: 1.35; }
+.seal-mark {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  width: max(26px, 4cqw);
+  border: 3px double currentColor;
+  background: #252229;
+  color: #aba1a6;
+  font: 900 clamp(10px, 1.65cqw, 22px)/1 var(--seal-face);
+}
+.unlocked .seal-mark, #seal-toast .seal-mark {
+  background: linear-gradient(145deg, #b74740, #6e222b);
+  color: #ffe0ba;
+  box-shadow: inset 0 0 .4em #421620;
+}
+#seal-toast {
+  position: absolute;
+  z-index: 3;
+  top: 11%;
+  right: 3%;
+  display: flex;
+  align-items: center;
+  gap: .55em;
+  padding: .26em .65em .26em .28em;
+  border: 1px solid #a15b4e;
+  background: linear-gradient(120deg, #341d23f5, #18131bef);
+  color: var(--pale-gold);
+  font-size: clamp(9px, 1.4cqw, 19px);
+  pointer-events: none;
+  animation: seal-toast 2.2s ease both;
+}
+#seal-toast .seal-mark { width: 2.55em; font-size: 1em; }
+@keyframes seal-toast {
+  0% { opacity: 0; transform: translateY(-.35em); }
+  9%, 82% { opacity: 1; transform: translateY(0); }
+  100% { opacity: 0; }
+}
+#poster-modal {
+  position: fixed;
+  z-index: 5;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(9, 7, 13, .91);
+}
+.poster-panel {
+  max-width: 94vw;
+  max-height: 96vh;
+  max-height: 96dvh;
+  overflow: auto;
+  padding: 8px;
+  padding: clamp(6px, 1cqw, 16px);
+  border: 3px double var(--gold-line);
+  background: var(--ink);
+  color: var(--pale-gold);
+  text-align: center;
+}
+.poster-panel h2 { margin: 0 0 .25em; font: 900 16px/1.2 var(--seal-face); font-size: clamp(13px, 1.9cqw, 25px); }
+#poster-image {
+  display: block;
+  width: 76vw;
+  width: min(76vw, 110vh, 960px);
+  max-width: 100%;
+  max-height: 70vh;
+  height: auto;
+  object-fit: contain;
+}
+.poster-panel p { margin: .3em 0 .5em; color: #dec5b0; font-size: 12px; font-size: clamp(10px, 1.3cqw, 16px); }
+.poster-actions { display: flex; align-items: center; justify-content: center; }
+.poster-actions button { margin-left: .6em; }
 #rotate { display: none; }
 @media (pointer: coarse) {
   #btn-dash { width: 12cqw; height: 12cqw; }
@@ -364,5 +471,6 @@ h1 {
 }
 @media (prefers-reduced-motion: reduce) {
   #intent.ready, #intent.ready #intent-fill, #btn-dash.ultimate-ready { animation: none; }
-  .choice { transition: none; }
+  .choice, #btn-dash { transition: none; }
+  #seal-toast { animation: none; }
 }

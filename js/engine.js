@@ -42,10 +42,14 @@
       this.fx = [];
       this.zones = [];
       this.flames = [];
+      this.kills = 0;
+      this.ultimates = 0;
+      this.iaiKills = 0;
       this.killStreak = 0;
       this.chainBursts = [];
       this.parries = 0;
       this.parryChain = 0;
+      this.maxParryChain = 0;
       this.parryChainTimer = 0;
       this.shieldParries = 0;
       this.windTimer = 0;
@@ -87,6 +91,7 @@
     beginWave() {
       this.phase = "battle";
       this.wave++;
+      this.waveDamaged = false;
       this.stage = A.setStage(this.wave);
       const depth = Math.max(0, this.wave - K.waves.length);
       this.enemyHp = this.rules.enemyHp * (1 + depth * .16);
@@ -293,6 +298,8 @@
         shot.target = petalTarget;
       }
       if (p.ultimateDash) {
+        this.ultimates++;
+        this.iaiKills = 0;
         this.intent = 0;
         this.intentIdle = 0;
         p.dashStartX = p.x;
@@ -439,6 +446,9 @@
       this.shots[this.shots.length - 1].target = target;
       this.parries++;
       this.parryChain = Math.min(6, this.parryChain + 1);
+      this.maxParryChain = Math.max(this.maxParryChain, this.parryChain);
+      if (this.parries === 20) this.onChange("seal", "parry_master");
+      if (this.parryChain === 4) this.onChange("seal", "parry_chain4");
       this.parryChainTimer = 1.8;
       this.gainIntent(26 + 4 * this.level("bell"));
       this.recoverDash();
@@ -604,6 +614,7 @@
     hurt() {
       const p = this.player;
       if (p.inv > 0 || this.phase !== "battle" || this.finalBossDown) return;
+      this.waveDamaged = true;
       if (p.shield) p.shield--;
       else p.hp--;
       p.inv = R.invulnerability;
@@ -653,6 +664,8 @@
         K.audio.music(true, this.bossMusic);
       }
       if (source === "enemy") return;
+      this.kills++;
+      if (source === "ultimate" && ++this.iaiKills === 4) this.onChange("seal", "true_iai_slay");
       if (source === "dash" || source === "ultimate") this.player.recharge *= this.level("double_dash") ? .35 : .5;
       if (source !== "ultimate") this.gainIntent(9 + (source === "prop" ? 8 : 0));
       const blood = this.level("blood_edge");
@@ -1351,6 +1364,12 @@
       this.whetstone = false;
       this.phase = result;
       K.audio.music(false, false);
+      if (result === "win" || result === "blessing") {
+        if (!this.waveDamaged && (this.wave === 3 || this.wave === 6 || this.wave === 9)) {
+          this.onChange("seal", "unscathed_boss");
+        }
+        if (this.endless && this.wave === 12) this.onChange("seal", "endless_12");
+      }
       this.onChange(result);
     }
 
