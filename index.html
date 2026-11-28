@@ -2,7 +2,9 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
   <meta name="theme-color" content="#0f1218">
   <title>一闪 · KATANADASH</title>
   <link rel="stylesheet" href="style.css">
@@ -29,8 +31,10 @@
     <div id="utilities">
       <button id="btn-mute" type="button" aria-pressed="false">音效开</button>
       <button id="btn-pause" type="button" hidden>暂停</button>
+      <button id="btn-full" type="button" hidden>全屏</button>
     </div>
     <div id="stick" hidden><i></i></div>
+    <div id="stick-guide" aria-hidden="true"></div>
     <button id="btn-dash" type="button" aria-label="一闪滑铲" hidden>
       <i id="dash-mask"></i><span id="dash-title">一闪</span><small id="dash-count"></small>
     </button>

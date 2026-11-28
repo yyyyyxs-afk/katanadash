@@ -1420,6 +1420,18 @@
       this.cameraZoom = Math.max(0, this.cameraZoom - dt / cameraZoomTime);
     }
 
+    updateCamera(follow) {
+      const { w, h } = K.view;
+      const halfW = w / 2;
+      const halfH = h / 2;
+      const limitX = Math.max(0, A.halfW - halfW);
+      const limitY = Math.max(0, A.halfH - halfH);
+      const x = K.clamp(this.player.x, -limitX, limitX) - halfW;
+      const y = K.clamp(this.player.y, -limitY, limitY) - halfH;
+      this.camera.x += (x - this.camera.x) * follow;
+      this.camera.y += (y - this.camera.y) * follow;
+    }
+
     update(dt, input) {
       if (this.phase !== "battle") return;
       const p = this.player;
@@ -1464,8 +1476,7 @@
       }
       for (const f of this.flames) f.life -= dt;
       this.flames = this.flames.filter(f => f.life > 0);
-      this.camera.x += (K.clamp(p.x - K.view.w / 2, -A.halfW - 10, A.halfW + 10 - K.view.w) - this.camera.x) * Math.min(1, dt * 10);
-      this.camera.y += (K.clamp(p.y - K.view.h / 2, -A.halfH - 10, A.halfH + 10 - K.view.h) - this.camera.y) * Math.min(1, dt * 10);
+      this.updateCamera(Math.min(1, dt * 10));
       if (this.phase === "battle" && !p.dash && !this.slowMo && !this.spawns.length) {
         if (this.round < this.rounds.length && this.enemies.length <= 3) {
           const prop = A.reinforce(this.props, p, this.round === 2);
@@ -2562,7 +2573,7 @@
   function iaiImpact(ctx, time, w, h) {
     const edgeTime = .036;
     const age = iaiFlashTime - time;
-    const ink = ctx.createRadialGradient(w / 2, h / 2, h * .085, w / 2, h / 2, Math.hypot(w, h) * .52);
+    const ink = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * .085, w / 2, h / 2, Math.hypot(w, h) * .55);
     ink.addColorStop(0, "#120a19a6");
     ink.addColorStop(.45, "#170a1bb5");
     ink.addColorStop(1, "#09060ff8");
@@ -2586,7 +2597,8 @@
     ctx.restore();
   }
 
-  K.draw = (ctx, game, idleTime) => {
+  K.draw = (ctx, game, idleTime, idleStage) => {
+    const stage = game ? game.stage : idleStage;
     const camera = game ? game.camera : { x: -K.view.w / 2, y: -K.view.h / 2 };
     const time = game ? game.time : idleTime;
     const shake = game ? game.shake : 0;
@@ -2596,8 +2608,8 @@
     const zoom = 1 + (game ? .048 * game.cameraZoom ** 3 : 0);
     const worldX = w / 2 * (1 - zoom) + offsetX * zoom;
     const worldY = h / 2 * (1 - zoom) + offsetY * zoom;
-    ctx.fillStyle = "#090b10";
-    ctx.fillRect(0, 0, K.view.w, K.view.h);
+    ctx.fillStyle = stage.ground[0];
+    ctx.fillRect(0, 0, w, h);
     ctx.save();
     ctx.translate(worldX, worldY);
     ctx.scale(zoom, zoom);
@@ -2629,9 +2641,13 @@
     }
     ctx.restore();
     if (game) {
+      if (stage.particles === "embers") {
+        ctx.fillStyle = "#ad303813";
+        ctx.fillRect(0, 0, w, h);
+      }
       if (game.bulletTime > 0) {
         ctx.fillStyle = "#ce3a4a19";
-        ctx.fillRect(0, 0, K.view.w, K.view.h);
+        ctx.fillRect(0, 0, w, h);
       }
       if (game.iaiFlash > 0) iaiImpact(ctx, game.iaiFlash, w, h);
       ctx.save();
@@ -2658,7 +2674,7 @@
         ctx.strokeStyle = "#e83f4750";
         ctx.lineWidth = 5;
         const inset = i * 3;
-        ctx.strokeRect(inset, inset, K.view.w - inset * 2, K.view.h - inset * 2);
+        ctx.strokeRect(inset, inset, w - inset * 2, h - inset * 2);
       }
       ctx.restore();
     }

@@ -2,11 +2,11 @@
   const K = window.Katana;
   const byId = id => document.getElementById(id);
   const ui = {
-    arena: byId("arena"), hud: byId("hud"), health: byId("health"),
+    game: byId("game"), arena: byId("arena"), hud: byId("hud"), health: byId("health"),
     ammo: byId("ammo"), wave: byId("wave"), boss: byId("boss"), bossFill: byId("boss-fill"),
     magazine: byId("magazine"), ammoLabel: byId("ammo-label"), reloadTrack: byId("reload-track"), reloadFill: byId("reload-fill"),
     intent: byId("intent"), intentRank: byId("intent-rank"), intentFill: byId("intent-fill"), blessings: byId("blessings-bar"),
-    mute: byId("btn-mute"), pause: byId("btn-pause"), stick: byId("stick"),
+    mute: byId("btn-mute"), pause: byId("btn-pause"), full: byId("btn-full"), stick: byId("stick"),
     dash: byId("btn-dash"), dashTitle: byId("dash-title"), dashMask: byId("dash-mask"), dashCount: byId("dash-count"),
     announcement: byId("announcement"), overlay: byId("overlay"), eyebrow: byId("eyebrow"),
     heading: byId("heading"), description: byId("description"), choices: byId("choices"), difficulty: byId("difficulty"),
@@ -18,6 +18,7 @@
   };
   const ctx = ui.arena.getContext("2d");
   const stickKnob = ui.stick.firstElementChild;
+  const touchScreen = window.matchMedia("(pointer: coarse)");
   const recordKey = "katanadash_records_v11";
   const sealKey = "katanadash_seals_v16";
   const records = { ronin: { wins: 0, parries: 0, wave: 0 }, shura: { wins: 0, parries: 0, wave: 0 } };
@@ -50,6 +51,7 @@
   }
 
   let game = null;
+  let idleStage;
   let mode = "home";
   let difficulty = "ronin";
   let muted = false;
@@ -72,6 +74,14 @@
   let stickPointer = null;
   let originX = 0;
   let originY = 0;
+  let stickOffsetX = 0;
+  let stickOffsetY = 0;
+  let stickLeft = 0;
+  let stickRight = 0;
+  let stickTop = 0;
+  let stickBottom = 0;
+  let stickRadius = 32;
+  let stickRim = null;
   let stickX = 0;
   let stickY = 0;
   const keys = new Set();
@@ -157,12 +167,29 @@
   function resize() {
     const pixelRatio = Math.min(3, window.devicePixelRatio || 1);
     const rect = ui.arena.getBoundingClientRect();
-    if (width === rect.width && height === rect.height && dpr === pixelRatio) return;
-    width = rect.width;
-    height = rect.height;
+    if (!rect.width || !rect.height) return;
+    const viewChanged = width !== rect.width || height !== rect.height;
+    if (!viewChanged && dpr === pixelRatio) return;
+    if (viewChanged) {
+      width = rect.width;
+      height = rect.height;
+      const aspect = width / height;
+      if (aspect >= 1) {
+        K.view.w = K.clamp(540 * aspect, 640, 1180);
+        K.view.h = K.view.w / aspect;
+      } else {
+        K.view.h = K.clamp(560 / aspect, 640, 1080);
+        K.view.w = K.view.h * aspect;
+      }
+      stickRadius = K.clamp(Math.min(width, height) * .115, 32, 50);
+      ui.game.style.setProperty("--stick-size", `${stickRadius * 2}px`);
+      stopStick();
+      if (game) game.updateCamera(1);
+    }
     dpr = pixelRatio;
     ui.arena.width = Math.max(1, Math.round(width * dpr));
     ui.arena.height = Math.max(1, Math.round(height * dpr));
+    // Correct backing pixel rounding so world units stay square in CSS pixels.
     ctx.setTransform(ui.arena.width / K.view.w, 0, 0, ui.arena.height / K.view.h, 0, 0);
   }
 
@@ -235,7 +262,7 @@
   function home() {
     mode = "home";
     game = null;
-    const stage = K.arena.setStage(1);
+    idleStage = K.arena.setStage(1);
     K.audio.music(false, false);
     clearInput();
     const choices = Object.entries(K.weapons).map(([id, w]) => [w.name, w.info, () => {
@@ -244,8 +271,9 @@
       blessingWave = 0;
       game.beginWave();
     }, { weapon: id, tag: w.tag }]);
-    menu("K A T A N A D A S H", "一闪", `${stage.name} · 选一把武器，破三幕九阵`, choices, recordLine(difficulty),
-      "WASD / 方向键 / 拖拽移动　·　空格 / Shift 一闪　·　Esc 暂停　·　触屏左半摇杆 · 右半轻点一闪");
+    const controls = touchScreen.matches ? "左半拖动移动 · 右半轻点一闪" :
+      "WASD / 方向键 / 拖拽移动　·　空格 / Shift 一闪　·　Esc 暂停　·　触屏左半摇杆 · 右半轻点一闪";
+    menu("K A T A N A D A S H", "一闪", `${idleStage.name} · 选一把武器，破三幕九阵`, choices, recordLine(difficulty), controls);
     ui.sealButton.textContent = `印章图鉴 ${seals.size} / ${Object.keys(K.seals).length}`;
   }
 
@@ -625,6 +653,7 @@
   function stopStick() {
     const id = stickPointer;
     stickPointer = null;
+    stickRim = null;
     stickX = stickY = 0;
     ui.stick.hidden = true;
     if (id !== null && ui.arena.hasPointerCapture(id)) ui.arena.releasePointerCapture(id);
@@ -658,10 +687,16 @@
     dashPressTimer = setTimeout(() => ui.dash.classList.remove("pressed"), 120);
   }
 
+  function placeStick(x, y) {
+    originX = K.clamp(x, stickLeft, stickRight);
+    originY = K.clamp(y, stickTop, stickBottom);
+    ui.stick.style.left = `${originX}px`;
+    ui.stick.style.top = `${originY}px`;
+  }
+
   ui.arena.addEventListener("pointerdown", event => {
     if (mode !== "battle" || event.button !== 0) return;
-    const rect = ui.arena.getBoundingClientRect();
-    if (event.pointerType === "touch" && event.clientX - rect.left >= rect.width * .56) {
+    if (event.pointerType === "touch" && event.offsetX >= width * .55) {
       event.preventDefault();
       pressDash();
       return;
@@ -670,23 +705,60 @@
     event.preventDefault();
     K.audio.unlock();
     stickPointer = event.pointerId;
-    originX = event.clientX;
-    originY = event.clientY;
-    ui.stick.style.left = `${originX - rect.left}px`;
-    ui.stick.style.top = `${originY - rect.top}px`;
+    const style = getComputedStyle(ui.game);
+    const inset = side => parseFloat(style.getPropertyValue(`--safe-${side}`)) || 0;
+    const margin = stickRadius + 4;
+    stickLeft = Math.min(width / 2, inset("left") + margin);
+    stickRight = Math.max(width / 2, width - inset("right") - margin);
+    stickTop = Math.min(height / 2, inset("top") + margin);
+    stickBottom = Math.max(height / 2, height - inset("bottom") - margin);
+    placeStick(event.offsetX, event.offsetY);
+    // Keep the initial contact neutral when the visible ring must move inward.
+    stickOffsetX = originX - event.offsetX;
+    stickOffsetY = originY - event.offsetY;
     stickKnob.style.transform = "";
     ui.stick.hidden = false;
     ui.arena.setPointerCapture(stickPointer);
   });
   ui.arena.addEventListener("pointermove", event => {
     if (event.pointerId !== stickPointer) return;
-    const x = event.clientX - originX;
-    const y = event.clientY - originY;
-    const radius = Math.max(20, width * .044);
-    const length = Math.max(radius, Math.hypot(x, y));
-    stickX = x / length;
-    stickY = y / length;
-    stickKnob.style.transform = `translate(${stickX * radius}px, ${stickY * radius}px)`;
+    const { offsetX, offsetY } = event;
+    const radius = stickRadius;
+    let x = offsetX + stickOffsetX - originX;
+    let y = offsetY + stickOffsetY - originY;
+    let distance = Math.hypot(x, y);
+    if (event.pointerType === "touch") {
+      if (stickRim) {
+        const rimX = stickRim.x - originX;
+        const rimY = stickRim.y - originY;
+        const inward = ((rimX - x) * rimX + (rimY - y) * rimY) / Math.hypot(rimX, rimY);
+        // A short inward pull from the rim starts a new stroke in that direction.
+        if (inward >= radius * .14) {
+          x -= rimX;
+          y -= rimY;
+          placeStick(stickRim.x, stickRim.y);
+          stickOffsetX = originX + x - offsetX;
+          stickOffsetY = originY + y - offsetY;
+          stickRim = null;
+          distance = Math.hypot(x, y);
+        }
+      }
+      if (distance > radius) {
+        const excess = distance - radius;
+        const follow = Math.max(excess * .55, distance - radius * 1.15) / distance;
+        placeStick(originX + x * follow, originY + y * follow);
+        x = offsetX + stickOffsetX - originX;
+        y = offsetY + stickOffsetY - originY;
+        distance = Math.hypot(x, y);
+      }
+      if (distance >= radius) stickRim = { x: originX + x, y: originY + y };
+    }
+    const strength = K.clamp((distance / radius - .08) / .92, 0, 1);
+    const scale = strength ? strength / distance : 0;
+    stickX = x * scale;
+    stickY = y * scale;
+    const knobScale = .62 * Math.min(1, radius / Math.max(radius, distance));
+    stickKnob.style.transform = `translate(${x * knobScale}px, ${y * knobScale}px)`;
   });
   for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) {
     ui.arena.addEventListener(name, event => {
@@ -701,6 +773,7 @@
   ui.dash.addEventListener("click", event => {
     if (event.detail === 0 && mode === "battle") pressDash();
   });
+  ui.game.addEventListener("contextmenu", event => event.preventDefault());
   window.addEventListener("keydown", event => {
     const escape = event.key === "Escape" || event.code === "Escape";
     if (!ui.poster.hidden) {
@@ -744,6 +817,16 @@
     ui.mute.textContent = muted ? "音效关" : "音效开";
   });
   ui.closeRotate.addEventListener("click", () => { ui.rotate.hidden = true; });
+  if (document.fullscreenEnabled && document.documentElement.requestFullscreen && document.exitFullscreen) {
+    ui.full.hidden = false;
+    ui.full.addEventListener("click", () => {
+      const toggle = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+      toggle.catch(error => console.warn("无法切换全屏", error));
+    });
+    document.addEventListener("fullscreenchange", () => {
+      ui.full.textContent = document.fullscreenElement ? "退出全屏" : "全屏";
+    });
+  }
 
   function frame(now) {
     const elapsed = previous ? Math.min(.05, (now - previous) / 1000) : 0;
@@ -769,8 +852,7 @@
         }
       }
     }
-    resize();
-    K.draw(ctx, game, now / 1000);
+    K.draw(ctx, game, now / 1000, idleStage);
     K.audio.tick();
     requestAnimationFrame(frame);
   }
@@ -778,5 +860,7 @@
   restoreRecordSeals();
   home();
   resize();
+  window.addEventListener("resize", resize);
+  new ResizeObserver(resize).observe(ui.arena);
   requestAnimationFrame(frame);
 })();
