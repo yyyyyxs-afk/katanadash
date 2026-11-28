@@ -85,7 +85,13 @@
 
   function recordLine(id) {
     const record = records[id];
-    return `${K.difficulties[id].name}纪录 · 通关 ${record.wins} 次 · 单局最高弹反 ${record.parries} 次 · 最高关卡 ${record.wave} / ${K.waves.length}`;
+    const highest = record.wave > K.waves.length ? `无尽第 ${record.wave} 关` : `${record.wave} / ${K.waves.length}`;
+    return `${K.difficulties[id].name}纪录 · 通关 ${record.wins} 次 · 单局最高弹反 ${record.parries} 次 · 最高关卡 ${highest}`;
+  }
+
+  function waveLabel() {
+    const endless = game.endless && game.wave > K.waves.length;
+    return `${endless ? "无尽" : ""}第 ${game.wave} 关`;
   }
 
   function resize() {
@@ -122,6 +128,7 @@
       const title = document.createElement("strong");
       button.type = "button";
       button.className = "choice";
+      if (decoration?.primary) button.classList.add("endless-choice");
       if (decoration?.weapon) {
         button.classList.add("weapon-card");
         button.innerHTML = `<svg viewBox="0 0 100 68" fill="currentColor" aria-hidden="true" focusable="false">${weaponShapes[decoration.weapon]}</svg>`;
@@ -175,7 +182,7 @@
       blessingWave = 0;
       game.beginWave();
     }, { weapon: id, tag: w.tag }]);
-    menu("K A T A N A D A S H", "一闪", `${stage.name} · 选一把武器，破六重妖阵`, choices, recordLine(difficulty),
+    menu("K A T A N A D A S H", "一闪", `${stage.name} · 选一把武器，破三幕九阵`, choices, recordLine(difficulty),
       "WASD / 方向键 / 拖拽移动　·　空格 / Shift 一闪　·　Esc 暂停　·　触屏拖动摇杆");
   }
 
@@ -196,13 +203,16 @@
   }
 
   function change(event) {
-    if (event === "miniboss") {
+    if (event === "boss") {
+      const { type } = game.boss;
+      const { name } = K.enemies[type];
       announceUntil = game.time + 1.65;
-      ui.announcement.textContent = "中幕 · 雷切影将！";
+      ui.announcement.textContent = `${game.endless ? "无尽修罗" : game.stage.act} · ${name}！`;
       ui.announcement.classList.remove("reinforcement");
       ui.announcement.hidden = false;
-      ui.boss.classList.add("miniboss");
-      ui.boss.firstElementChild.textContent = "雷切影将";
+      ui.boss.classList.toggle("hime", type === "hime");
+      ui.boss.classList.toggle("miniboss", type === "miniboss");
+      ui.boss.firstElementChild.textContent = name;
       return;
     }
     if (event === "reinforcement" || event === "enrage") {
@@ -220,10 +230,9 @@
     clearInput();
     if (event === "wave") {
       announceUntil = game.time + 1.25;
-      ui.announcement.textContent = game.wave === K.waves.length ? `终幕 · ${game.stage.name} · 赤鬼大将` : `第 ${game.wave} 关 · ${game.stage.name}`;
+      ui.announcement.textContent = `${waveLabel()} · ${game.stage.name}`;
       ui.announcement.classList.remove("reinforcement");
-      ui.boss.classList.remove("enraged", "miniboss");
-      ui.boss.firstElementChild.textContent = "赤鬼大将";
+      ui.boss.classList.remove("enraged", "miniboss", "hime");
       showBattle();
     } else if (event === "blessing") {
       mode = "blessing";
@@ -241,7 +250,9 @@
       const level = !maxLevel ? "一次性" : current ? `Lv.${current} → Lv.${current + 1}` : "新获得";
       return [title, tiers[current], () => game.bless(id), { badge: icon, category, level }];
     });
-    menu(`第 ${game.wave} 关守住了`, "择一祝福", "选定后进入下一关", choices);
+    const unlocking = game.endless && game.wave === K.waves.length;
+    menu(unlocking ? "无尽修罗" : `${waveLabel()}守住了`, "择一祝福",
+      unlocking ? `选定后进入无尽第 ${game.wave + 1} 关` : "选定后进入下一关", choices);
     ui.reroll.textContent = `换一批（剩余 ${game.rerolls}）`;
     ui.reroll.disabled = !game.rerolls;
   }
@@ -256,10 +267,11 @@
     game.iaiFlash = 0;
     game.flash = 0;
     mode = "settled";
-    const heading = won ? "破阵通关" : "阵中折刃";
-    const detail = `${game.rules.name} · 第 ${game.wave} 关 · 本局弹反 ${game.parries} 次`;
-    menu(won ? "赤鬼大将已倒下" : "暗墨庭院", heading, detail,
-      [["再战一局", "重新选难度和武器", home]], recordLine(game.difficulty));
+    const heading = won ? "破阵通关" : game.endless ? "无尽止步" : "阵中折刃";
+    const detail = `${game.rules.name} · ${waveLabel()} · 本局弹反 ${game.parries} 次`;
+    const choices = [["再战一局", "重新选难度和武器", home]];
+    if (won) choices.unshift(["踏入无尽修罗", "继承本局祝福，继续闯关", () => game.enterEndless(), { primary: true }]);
+    menu(won ? "赤鬼大将已倒下" : game.stage.name, heading, detail, choices, recordLine(game.difficulty));
   }
 
   function pause() {
@@ -269,7 +281,7 @@
       clearInput();
       K.audio.music(false, game.bossMusic);
       ui.pause.textContent = "继续";
-      menu(`第 ${game.wave} 关`, "暂停", "", [["继续战斗", "", pause]]);
+      menu(waveLabel(), "暂停", "", [["继续战斗", "", pause]]);
     } else if (mode === "pause") {
       K.audio.unlock();
       K.audio.music(true, game.bossMusic);
@@ -347,7 +359,7 @@
     }
     ui.dashMask.style.setProperty("--cooldown", `${p.recharge / game.dashCooldown * 100}%`);
     const remaining = game.enemies.length + game.spawns.length;
-    const wave = `第 ${game.wave} 关 · ${game.stage.name} · ${game.round}/${game.rounds.length} 阵 · 妖魔 ${remaining}`;
+    const wave = `${waveLabel()} · ${game.stage.name} · ${game.round}/${game.rounds.length} 阵 · 妖魔 ${remaining}`;
     if (waveKey !== wave) {
       ui.wave.textContent = wave;
       waveKey = wave;

@@ -3,7 +3,7 @@
   const halfW = 720;
   const halfH = 460;
   const stages = [{
-    name: "暮樱庭", particles: "petals",
+    name: "暮樱庭", act: "第一幕", boss: "hime", mechanism: "sakura_lantern", particles: "petals",
     ground: ["#090b10", "#0f1218", "#141821", "#11151c", "#ffffff07"],
     border: ["#39252b", "#a74143", "#bb8652", "#d28862"], pattern: "#803b362c",
     screen: ["#613e35", "#a26c50", "#e9bd7b", "#a06e55", "#80513d", "#f2c582aa"],
@@ -17,7 +17,7 @@
     barrelSlots: [[-337, -293], [305, 264], [322, -294], [-326, 297], [40, -246], [78, 135]],
     cartSlots: [[-330, 93], [334, 89], [-227, 290], [240, -65], [-242, -59], [238, 324]]
   }, {
-    name: "雷雨院", particles: "rain",
+    name: "雷雨院", act: "第二幕", boss: "miniboss", mechanism: "lamp", particles: "rain",
     ground: ["#080f1a", "#101e29", "#203440", "#182a37", "#a4e4ff1c"],
     border: ["#182941", "#3f5585", "#6284b9", "#80b3d8"], pattern: "#78a8e135",
     screen: ["#27365f", "#374676", "#8bbbe5", "#3e5184", "#35467a", "#acdbffbb"],
@@ -28,7 +28,7 @@
     barrelSlots: [[-460, -270], [460, 270], [100, -280], [-100, 280], [422, -104], [-422, 104]],
     cartSlots: [[-470, 220], [470, -220], [-450, -100], [450, 100], [-160, -328], [160, 328]]
   }, {
-    name: "赤月阵", particles: "embers",
+    name: "赤月阵", act: "第三幕", boss: "boss", mechanism: "shrine", particles: "embers",
     ground: ["#180b12", "#211019", "#321721", "#29131d", "#ef9b7510"],
     border: ["#3c1926", "#a83d3b", "#cc8150", "#ef8b58"], pattern: "#be403d58",
     screen: ["#672a35", "#812d3d", "#e48451", "#8f313c", "#6c2638", "#ffc47bdb"],
@@ -43,7 +43,7 @@
   let stage = stages[0];
 
   function setStage(wave) {
-    stage = stages[wave <= 2 ? 0 : wave <= 4 ? 1 : 2];
+    stage = stages[Math.floor((Math.max(1, wave) - 1) / 3) % 3];
     return stage;
   }
 
@@ -75,6 +75,16 @@
     let hit = 1;
     for (const screen of stage.screens) hit = Math.min(hit, rectHit(ax, ay, bx, by, screen, pad));
     return hit;
+  }
+
+  function circleClear(x, y, radius) {
+    if (Math.abs(x) > halfW - radius || Math.abs(y) > halfH - radius) return false;
+    for (const s of stage.screens) {
+      const dx = x - K.clamp(x, s.x, s.x + s.w);
+      const dy = y - K.clamp(y, s.y, s.y + s.h);
+      if (dx * dx + dy * dy < radius * radius) return false;
+    }
+    return true;
   }
 
   function bodyTrace(ax, ay, bx, by, radius) {
@@ -178,8 +188,8 @@
     return current.first;
   }
 
-  function prop(type, [x, y], r) {
-    return { type, x, y, r, hp: type === "barrel" ? 24 : 1, alive: true,
+  function prop(type, [x, y], r, mechanism = false) {
+    return { type, x, y, r, mechanism, hp: type === "barrel" ? 24 : 1, alive: true,
       cooldown: 0, moving: false, vx: 0, vy: 0, hit: new Set() };
   }
 
@@ -188,9 +198,9 @@
     const objects = [];
     const offset = wave - 1;
     for (let i = 0; i < 2; i++) objects.push(prop("barrel", barrelSlots[(offset + i * 2) % 6], 15));
-    objects.push(prop("cart", cartSlots[offset], 20));
+    objects.push(prop("cart", cartSlots[offset % 6], 20));
     if (wave === K.waves.length) objects.push(prop("cart", cartSlots[(offset + 3) % 6], 20));
-    objects.push(prop("lamp", [-639, -27], 17), prop("lamp", [639, -27], 17));
+    objects.push(prop(stage.mechanism, [-639, -27], 17, true), prop(stage.mechanism, [639, -27], 17, true));
     return objects;
   }
 
@@ -414,29 +424,60 @@
         ctx.lineTo(16, 4);
         ctx.stroke();
       } else {
-        ctx.strokeStyle = "#503b66";
+        const color = p.type === "lamp" ? "#df9cff" : p.type === "sakura_lantern" ? "#ffa5b9" : "#ff886c";
+        const glow = .6 + Math.sin(time * 4) * .24;
+        ctx.strokeStyle = "#503644";
         ctx.lineWidth = 3;
         ctx.beginPath();
         ctx.arc(0, 0, 20, 0, Math.PI * 2);
         ctx.stroke();
-        ctx.strokeStyle = "#df9cff";
+        ctx.strokeStyle = color;
         ctx.beginPath();
         ctx.arc(0, 0, 20, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - p.cooldown / 16));
         ctx.stroke();
         if (!p.cooldown) {
-          ctx.shadowColor = "#ce6afd";
-          ctx.shadowBlur = 16;
+          ctx.shadowColor = color;
+          ctx.shadowBlur = 12 + glow * 13;
         }
-        ctx.fillStyle = p.cooldown ? "#65516e" : "#df95ff";
-        ctx.fillRect(-10, -18, 20, 22);
-        ctx.fillStyle = "#442d52";
-        ctx.fillRect(-13, -20, 26, 4);
-        ctx.fillRect(-12, 3, 24, 4);
-        ctx.fillRect(-3, 7, 6, 9);
+        ctx.fillStyle = p.cooldown ? "#69505a" : color;
+        if (p.type === "sakura_lantern") {
+          ctx.beginPath();
+          ctx.ellipse(0, -6, 12, 14, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.shadowBlur = 0;
+          ctx.strokeStyle = "#b65269";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.ellipse(0, -6, 6, 14, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.fillStyle = "#843f53";
+          ctx.fillRect(-7, -21, 14, 4);
+          ctx.fillRect(-6, 6, 12, 4);
+          ctx.fillRect(-2, 10, 4, 7);
+        } else if (p.type === "lamp") {
+          ctx.fillRect(-6, -23, 12, 32);
+          ctx.shadowBlur = 0;
+          ctx.fillStyle = "#936451";
+          for (const y of [-23, -13, -3, 7]) ctx.fillRect(-10, y, 20, 4);
+          ctx.fillStyle = "#573848";
+          ctx.fillRect(-13, 10, 26, 6);
+        } else {
+          ctx.fillRect(-4, -24, 8, 16);
+          ctx.shadowBlur = 0;
+          ctx.fillStyle = "#833035";
+          ctx.fillRect(-13, -10, 26, 19);
+          ctx.fillRect(-16, 9, 32, 6);
+          ctx.strokeStyle = "#d99c5a";
+          ctx.lineWidth = 2;
+          ctx.strokeRect(-13, -10, 26, 19);
+          ctx.beginPath();
+          ctx.arc(0, -1, 5, 0, Math.PI * 2);
+          ctx.stroke();
+        }
       }
       ctx.restore();
     }
   }
 
-  K.arena = { halfW, halfH, get screens() { return stage.screens; }, setStage, trace, bodyTrace, rushLimit, move, route, props, reinforce, floor, cover, objects };
+  K.arena = { halfW, halfH, get screens() { return stage.screens; }, setStage, trace, circleClear, bodyTrace, rushLimit, move, route, props, reinforce, floor, cover, objects };
 })();

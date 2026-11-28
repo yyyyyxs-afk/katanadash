@@ -167,6 +167,9 @@ button:focus-visible { outline: 2px solid #ffd7a5; outline-offset: 3px; }
 #boss.miniboss { color: #e6c9ff; }
 #boss.miniboss > div { border-color: #9873d1; background: #241a3e; }
 #boss.miniboss #boss-fill { background: #ae77f4; box-shadow: 0 0 .8cqw #ad67ff; }
+#boss.hime { color: #ffd0df; }
+#boss.hime > div { border-color: #cc7b98; background: #3f1d32; }
+#boss.hime #boss-fill { background: #ec7ca4; box-shadow: 0 0 .8cqw #ed82ad; }
 #announcement {
   pointer-events: none;
   left: 50%;
@@ -342,6 +345,7 @@ h1 {
   font: normal clamp(13px, 2.1cqw, 28px)/1.18 system-ui;
 }
 .choice strong { font-size: clamp(10px, 2.03cqw, 26px); }
+.choice.endless-choice { border-color: #d28964; background: linear-gradient(150deg, #4b2432, #251722); }
 .choice span, #records, #controls { font-size: clamp(8px, 1.26cqw, 17px); color: #dbc3af; }
 .weapon-select .weapon-card { min-width: 0; padding-inline: min(.48cqw, 8px); }
 .weapon-select .weapon-card strong { font-size: clamp(10px, 1.85cqw, 23px); }

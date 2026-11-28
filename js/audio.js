@@ -73,6 +73,16 @@ window.Katana = window.Katana || {};
     },
     blast(t) { brush(t, 630, .42, .48); tone(t, 110, 27, .43, .32); },
     thunder(t) { brush(t, 2200, .33, .32); tone(t, 135, 32, .46, .34, "triangle"); },
+    gale(t) {
+      brush(t, 4900, .34, .22);
+      tone(t + .035, 940, 1410, .18, .075, "triangle");
+      tone(t + .11, 1730, 2260, .2, .045);
+    },
+    shrine(t) {
+      tone(t, 146, 67, .52, .21, "triangle");
+      tone(t + .07, 390, 298, .48, .085);
+      brush(t + .035, 1500, .24, .09);
+    },
     cart(t) { brush(t, 1300, .25, .28); tone(t, 250, 75, .17, .13, "square"); },
     hurt(t) { tone(t, 190, 57, .23, .2, "triangle"); },
     wave(t) { scale.slice(0, 4).forEach((note, i) => tone(t + i * .08, note * 2, note * 2, .23, .1, "triangle")); }
@@ -101,13 +111,13 @@ window.Katana = window.Katana || {};
       if (hidden) context.suspend().catch(() => {});
       else this.unlock();
     },
-    music(active, finalWave) {
-      if (active !== playing || finalWave !== boss) {
+    music(active, bossFight) {
+      if (active !== playing || bossFight !== boss) {
         nextBeat = undefined;
-        if (finalWave !== boss) beat = 0;
+        if (bossFight !== boss) beat = 0;
       }
       playing = active;
-      boss = finalWave;
+      boss = bossFight;
     },
     play(name, step = 1) {
       if (context && context.state === "running" && !muted) sounds[name](context.currentTime, step);

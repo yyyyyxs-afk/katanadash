@@ -27,8 +27,9 @@ window.Katana = window.Katana || {};
     mage: { hp: 81, speed: 96, r: 14, color: "#a578c4" },
     shield_oni: { hp: 112, speed: 92, r: 19, color: "#805764" },
     shadow_ninja: { hp: 39, speed: 191, r: 12, color: "#9373d7" },
-    miniboss: { hp: 760, speed: 148, r: 23, color: "#7f5bd4" },
-    boss: { hp: 1850, speed: 95, r: 31, color: "#e34f45" }
+    hime: { hp: 660, speed: 120, r: 21, color: "#e56d97", name: "花伞鬼姬" },
+    miniboss: { hp: 980, speed: 148, r: 23, color: "#7f5bd4", name: "雷切影将" },
+    boss: { hp: 2400, speed: 95, r: 31, color: "#e34f45", name: "赤鬼大将" }
   };
   K.waves = [
     [
@@ -42,9 +43,9 @@ window.Katana = window.Katana || {};
       { ronin: 4, archer: 3, oni_bomb: 2, shield_oni: 2 }
     ],
     [
-      { ronin: 5, archer: 2, oni_bomb: 1, mage: 1, shield_oni: 1, shadow_ninja: 1 },
-      { ronin: 4, archer: 2, oni_bomb: 2, mage: 1, shield_oni: 1, shadow_ninja: 1 },
-      { ronin: 2, archer: 2, shadow_ninja: 1, miniboss: 1 }
+      { ronin: 5, archer: 3, oni_bomb: 2, shield_oni: 1 },
+      { ronin: 4, archer: 3, oni_bomb: 2, shield_oni: 2 },
+      { ronin: 2, archer: 2, hime: 1 }
     ],
     [
       { ronin: 4, archer: 3, oni_bomb: 2, mage: 1, shield_oni: 1, shadow_ninja: 1 },
@@ -54,7 +55,22 @@ window.Katana = window.Katana || {};
     [
       { ronin: 4, archer: 3, oni_bomb: 2, mage: 2, shield_oni: 1, shadow_ninja: 2 },
       { ronin: 4, archer: 3, oni_bomb: 2, mage: 2, shield_oni: 2, shadow_ninja: 2 },
-      { ronin: 2, archer: 3, oni_bomb: 2, mage: 2, shield_oni: 2, shadow_ninja: 2, elite: 2 }
+      { ronin: 3, archer: 3, oni_bomb: 2, mage: 2, shield_oni: 2, shadow_ninja: 2, elite: 1 }
+    ],
+    [
+      { ronin: 4, archer: 3, oni_bomb: 2, mage: 2, shield_oni: 2, shadow_ninja: 2 },
+      { ronin: 3, archer: 3, oni_bomb: 3, mage: 2, shield_oni: 2, shadow_ninja: 2 },
+      { ronin: 2, archer: 2, shield_oni: 1, shadow_ninja: 1, miniboss: 1 }
+    ],
+    [
+      { ronin: 4, archer: 3, oni_bomb: 3, mage: 2, shield_oni: 2, shadow_ninja: 2 },
+      { ronin: 3, archer: 3, oni_bomb: 3, mage: 2, shield_oni: 2, shadow_ninja: 3 },
+      { ronin: 3, archer: 3, oni_bomb: 2, mage: 3, shield_oni: 2, shadow_ninja: 3, elite: 1 }
+    ],
+    [
+      { ronin: 4, archer: 3, oni_bomb: 2, mage: 3, shield_oni: 2, shadow_ninja: 3 },
+      { ronin: 3, archer: 4, oni_bomb: 3, mage: 3, shield_oni: 2, shadow_ninja: 3 },
+      { ronin: 3, archer: 3, oni_bomb: 2, mage: 3, shield_oni: 3, shadow_ninja: 3, elite: 2 }
     ],
     [{ ronin: 2, archer: 1, shield_oni: 1, boss: 1 }]
   ];
@@ -90,7 +106,7 @@ window.Katana = window.Katana || {};
     tinder: { category: "relic", maxLevel: 2, icon: "🧨", title: "火折子",
       tiers: [[25, 18], [50, 32]].map(([damage, radius]) => `火药桶与木车伤害 +${damage}%，爆炸半径 +${radius}%。`) },
     talisman: { category: "relic", maxLevel: 2, icon: "📜", title: "御雷符",
-      tiers: ["雷灯冷却 −25%，额外落雷 1 道。", "雷灯冷却 −45%，额外落雷 2 道。"] },
+      tiers: [1, 2].map(n => `机关冷却 −${n === 1 ? 25 : 45}%。樱风范围 +${40 * n}、伤害 +${14 * n}，铜柱多落雷 ${n} 道，见切延长 ${n === 1 ? "0.6" : "1.2"} 秒。`) },
     bracer: { category: "relic", maxLevel: 2, icon: "🦾", title: "铁护腕",
       tiers: ["护盾自动恢复等待 −1.0 秒。", "护盾自动恢复等待 −1.9 秒。"] },
     omamori: { category: "relic", maxLevel: 2, icon: "🎐", title: "樱花护符",

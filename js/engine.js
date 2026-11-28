@@ -12,7 +12,7 @@
   const frostTime = [0, .8, 1.15, 1.5];
   const frostDamage = [1, 1.10, 1.18, 1.26];
   const sakuraSplits = [[0], [0, .31], [0, -.31, .31], [0, -.44, .26, .49]];
-  const lampCooldownScale = [1, .75, .55];
+  const mechanismCooldownScale = [1, .75, .55];
 
   class Game {
     constructor(weapon, difficulty, onChange) {
@@ -54,6 +54,8 @@
       this.lockedTarget = null;
       this.time = 0;
       this.wave = 0;
+      this.endless = false;
+      this.bulletTime = 0;
       this.shake = 0;
       this.flash = 0;
       this.iaiFlash = 0;
@@ -80,11 +82,16 @@
     get parryRadius() { return 26 + 4 * this.level("bell"); }
     get lowHealth() { return this.player.hp * 2 <= this.maxHealth; }
     get bossMusic() { return this.wave === K.waves.length || Boolean(this.boss && this.boss.hp); }
+    get finalBossDown() { return !this.endless && this.wave === K.waves.length && this.boss && !this.boss.hp; }
 
     beginWave() {
       this.phase = "battle";
       this.wave++;
       this.stage = A.setStage(this.wave);
+      const depth = Math.max(0, this.wave - K.waves.length);
+      this.enemyHp = this.rules.enemyHp * (1 + depth * .16);
+      this.enemySpeed = this.rules.enemySpeed * Math.min(1.45, 1 + depth * .03);
+      this.tempo = this.rules.tempo * Math.min(1.4, 1 + depth * .025);
       A.move(this.player, 0, 0);
       this.whetstone = this.nextSupply === "whetstone";
       if (this.level("blood_pact") || this.nextSupply === "matcha") {
@@ -96,6 +103,7 @@
       if (this.level("daruma")) this.player.shield = Math.min(this.maxShields, this.player.shield + 1);
       this.parryChain = this.parryChainTimer = this.windTimer = 0;
       this.iaiFlash = this.slowMo = 0;
+      this.bulletTime = 0;
       this.props = A.props(this.wave);
       this.shots = [];
       this.fx = [];
@@ -112,11 +120,29 @@
       this.lockedTarget = null;
       this.stop = 0;
       this.round = 0;
-      this.rounds = K.waves[this.wave - 1];
+      this.rounds = depth ? this.endlessRounds(depth) : K.waves[this.wave - 1];
       this.beginRound();
       K.audio.music(true, this.bossMusic);
       K.audio.play("wave");
       this.onChange("wave");
+    }
+
+    enterEndless() {
+      if (this.phase !== "win") return;
+      this.endless = true;
+      this.phase = "blessing";
+      this.onChange("blessing");
+    }
+
+    endlessRounds(depth) {
+      const pressure = Math.min(3, Math.floor((depth - 1) / 3));
+      return [
+        { ronin: 4 + pressure, archer: 3, mage: 2, shield_oni: 2, oni_bomb: 2, shadow_ninja: 2, elite: 1 },
+        { ronin: 3, archer: 3, mage: 2 + pressure, shield_oni: 2, oni_bomb: 3, shadow_ninja: 3, elite: 1 },
+        this.wave % 3 === 0
+          ? { ronin: 2, archer: 2, mage: 1, shield_oni: 1, oni_bomb: 1, shadow_ninja: 1, elite: 1, [this.stage.boss]: 1 }
+          : { ronin: 3, archer: 4, mage: 3, shield_oni: 3, oni_bomb: 2, shadow_ninja: 3 + pressure, elite: 2 }
+      ];
     }
 
     beginRound() {
@@ -132,15 +158,17 @@
         }
       }
       for (let i = 0; i < eliteCount; i++) entries.push("elite");
-      const bossWave = this.rounds.length === 1;
-      const groups = Math.ceil((entries.length - (counts.miniboss || 0)) / 3);
-      const spacing = bossWave ? 0 : (9.3 + (this.wave - 1) * .4) / Math.max(1, groups - 1);
+      const bossRound = Boolean(counts[this.stage.boss]);
+      const groups = Math.ceil((entries.length - Number(bossRound)) / 3);
+      const span = 9.3 + (Math.min(this.wave, K.waves.length) - 1) * .4;
+      const spacing = bossRound ? .5 : span / Math.max(1, groups - 1);
+      const pace = this.rules.tempo / this.tempo;
       let i = 0;
       for (const entry of entries) {
         const elite = entry === "elite";
         const type = elite ? "ronin" : entry;
         const point = this.spawnPoint(type, elite);
-        const delay = type === "miniboss" ? 1.4 : type === "boss" ? .95 : .16 + Math.floor(i++ / 3) * spacing;
+        const delay = (type === this.stage.boss ? 1.4 : .16 + Math.floor(i++ / 3) * spacing) * pace;
         this.spawns.push({ ...point, type, elite, delay });
       }
     }
@@ -164,15 +192,16 @@
     offer(previous = []) {
       const category = id => K.blessings[id].category;
       // Supplies stay eligible even when every permanent reward is maxed.
-      const pool = Object.keys(K.blessings).filter(id => id === "rice"
-        ? this.player.hp < this.maxHealth
-        : category(id) === "supply" || this.level(id) < K.blessings[id].maxLevel);
+      const pool = Object.keys(K.blessings).filter(id => category(id) === "supply" ||
+        this.level(id) < K.blessings[id].maxLevel);
       const choices = [];
       const categories = new Set();
       while (choices.length < 3) {
-        let candidates = pool.filter(id => !choices.includes(id) && (category(id) !== "supply" || !categories.has("supply")));
-        if (!candidates.length) break;
-        if (!choices.length && this.wave === 3) {
+        const unchosen = pool.filter(id => !choices.includes(id));
+        let candidates = unchosen.filter(id => category(id) !== "supply" ||
+          (!categories.has("supply") && (id !== "rice" || this.player.hp < this.maxHealth)));
+        if (!candidates.length) candidates = unchosen;
+        if (!choices.length && (this.wave === 3 || this.wave === 6)) {
           const cursed = candidates.filter(id => category(id) === "cursed");
           if (cursed.length) candidates = cursed;
         }
@@ -201,7 +230,7 @@
       const previousCharges = this.maxCharges;
       const previousReload = this.reloadTime;
       if (K.blessings[id].maxLevel) this.blessings.set(id, this.level(id) + 1);
-      if (id === "rice") p.hp++;
+      if (id === "rice") p.hp = Math.min(p.hp + 1, this.maxHealth);
       if (id === "matcha") p.shield = this.maxShields;
       if (id === "matcha" || id === "whetstone") this.nextSupply = id;
       if (id === "daruma") this.rerolls += 2;
@@ -278,10 +307,10 @@
       }
     }
 
-    gainIntent(amount) {
+    gainIntent(amount, fixed = false) {
       const previous = this.intent;
       const gourd = this.lowHealth ? [1, 1.25, 1.45][this.level("gourd")] : 1;
-      this.intent = Math.min(100, previous + amount * (1 + .25 * this.level("glass_flash")) * gourd);
+      this.intent = Math.min(100, previous + (fixed ? amount : amount * (1 + .25 * this.level("glass_flash")) * gourd));
       this.intentIdle = 0;
       if (previous < 100 && this.intent === 100) {
         const p = this.player;
@@ -328,7 +357,7 @@
       if (includeProps) {
         for (const p of this.props) {
           if (p.alive && (p.type === "barrel" ||
-            (p.type === "lamp" && !p.cooldown && this.enemies.length && K.dist(from, p) < 118))) consider(p);
+            (p.mechanism && !p.cooldown && this.enemies.length && K.dist(from, p) < 118))) consider(p);
         }
       }
       return closest;
@@ -347,8 +376,8 @@
         b.x >= camera.x && b.x <= camera.x + K.view.w &&
         b.y >= camera.y && b.y <= camera.y + K.view.h &&
         A.trace(p.x, p.y, b.x, b.y) === 1;
-      this.lockedTarget = this.target(p, (b, d) => b.type !== "lamp" && visible(b, d), true) ||
-        this.target(p, (b, d) => b.type === "lamp" && visible(b, d), true);
+      this.lockedTarget = this.target(p, (b, d) => !b.mechanism && visible(b, d), true) ||
+        this.target(p, (b, d) => b.mechanism && visible(b, d), true);
     }
 
     shoot() {
@@ -574,7 +603,7 @@
 
     hurt() {
       const p = this.player;
-      if (p.inv > 0 || this.phase !== "battle" || (this.wave === K.waves.length && this.boss && !this.boss.hp)) return;
+      if (p.inv > 0 || this.phase !== "battle" || this.finalBossDown) return;
       if (p.shield) p.shield--;
       else p.hp--;
       p.inv = R.invulnerability;
@@ -601,7 +630,7 @@
       e.hitFlash = .19;
       if (force) {
         const direction = angle(origin, e);
-        const push = e.type === "boss" || e.type === "miniboss" ? force * .24 : force;
+        const push = e === this.boss ? force * .24 : force;
         e.vx += Math.cos(direction) * push;
         e.vy += Math.sin(direction) * push;
       }
@@ -610,7 +639,7 @@
         if (e.type === "boss" && !e.enraged && e.hp < e.maxHp * .5) this.enrage(e);
         return;
       }
-      if (e.type === "boss" || e.type === "miniboss") {
+      if (e === this.boss) {
         this.slowMo = .38;
         this.iaiFlash = Math.max(this.iaiFlash, .24);
         const direction = angle(origin, e) - .38;
@@ -619,9 +648,9 @@
         this.effect("sheathe", e.x, e.y, .32, e.r, "#fff4da", direction);
         K.audio.play("sheathe");
       } else if (source !== "ultimate") this.effect("ring", e.x, e.y, .3, e.r + 17, "#ce6256");
-      if (e.type === "miniboss") {
+      if (e === this.boss && !this.finalBossDown) {
         this.boss = null;
-        K.audio.music(true, false);
+        K.audio.music(true, this.bossMusic);
       }
       if (source === "enemy") return;
       if (source === "dash" || source === "ultimate") this.player.recharge *= this.level("double_dash") ? .35 : .5;
@@ -683,6 +712,38 @@
       } else if (!prop.cooldown) {
         const talisman = this.level("talisman");
         prop.cooldown = 16;
+        if (prop.type === "sakura_lantern") {
+          const radius = 260 + 40 * talisman;
+          for (const shot of this.shots) {
+            if (shot.hostile && shot.live && K.dist(prop, shot) <= radius) shot.live = false;
+          }
+          for (const e of this.enemies) {
+            if (e.hp <= 0 || K.dist(prop, e) > radius) continue;
+            e.stun = Math.max(e.stun, 1.1);
+            this.damage(e, 38 + 14 * talisman, prop, 620, "prop");
+          }
+          this.effect("sakura_gale", prop.x, prop.y, .58, radius, "#ffa3be");
+          K.audio.play("gale");
+          return;
+        }
+        if (prop.type === "shrine") {
+          this.bulletTime = 2.6 + .6 * talisman;
+          this.gainIntent(18, true);
+          this.effect("ring", prop.x, prop.y, .6, 128, "#ee7363");
+          this.effect("text", this.player.x, this.player.y - 33, .85, 0, "#ffc19c", 0, "见切 · 剑意 +18");
+          K.audio.play("shrine");
+          return;
+        }
+        const paired = this.props.find(p => p !== prop && p.type === "lamp" && p.alive);
+        if (paired) {
+          this.effect("chain", prop.x, prop.y, .46, K.dist(prop, paired), "#aa62ff", angle(prop, paired));
+          for (const e of this.enemies) {
+            if (e.hp <= 0 || K.segmentDistance(prop.x, prop.y, paired.x, paired.y, e.x, e.y) > 28) continue;
+            e.stun = Math.max(e.stun, 1.2);
+            this.damage(e, 55, prop, 0, "prop");
+          }
+          K.audio.play("chain");
+        }
         const living = this.enemies.filter(e => e.hp > 0);
         const clustered = living.map(e => ({
           e, density: living.filter(other => K.dist(e, other) < 112).length
@@ -698,10 +759,10 @@
     updateProps(dt) {
       const cartDamage = 65 * (1 + .25 * this.level("tinder"));
       // Arena reads a 16-unit gauge, so a shorter recharge advances the same gauge faster.
-      const lampStep = dt / lampCooldownScale[this.level("talisman")];
+      const cooldownStep = dt / mechanismCooldownScale[this.level("talisman")];
       for (const p of this.props) {
         if (!p.alive) continue;
-        if (p.cooldown > 0) p.cooldown = Math.max(0, p.cooldown - lampStep);
+        if (p.cooldown > 0) p.cooldown = Math.max(0, p.cooldown - cooldownStep);
         if (!p.moving) continue;
         const nx = p.x + p.vx * dt;
         const ny = p.y + p.vy * dt;
@@ -728,7 +789,7 @@
 
     updateZones(dt) {
       for (const zone of this.zones) {
-        zone.timer -= dt;
+        zone.timer -= zone.hostile && this.bulletTime ? dt * .48 : dt;
         if (zone.timer > 0) continue;
         this.effect("bolt", zone.x, zone.y, .34, zone.radius, zone.hostile ? "#ff625a" : "#e4caff");
         this.shake = Math.max(this.shake, 6);
@@ -805,13 +866,14 @@
       for (let i = 0; i < count && this.phase === "battle"; i++) {
         const s = this.shots[i];
         if (!s.live) continue;
-        s.life -= dt;
+        const step = s.hostile && this.bulletTime ? dt * .48 : dt;
+        s.life -= step;
         if (s.life <= 0) {
           s.live = false;
           continue;
         }
         if (s.spin) {
-          const aim = Math.atan2(s.vy, s.vx) + s.spin * dt;
+          const aim = Math.atan2(s.vy, s.vx) + s.spin * step;
           s.vx = Math.cos(aim) * s.speed;
           s.vy = Math.sin(aim) * s.speed;
         } else if (s.type === "parry" || s.type === "petal") {
@@ -830,8 +892,8 @@
             s.vy = Math.sin(aim) * s.speed;
           }
         }
-        const nx = s.x + s.vx * dt;
-        const ny = s.y + s.vy * dt;
+        const nx = s.x + s.vx * step;
+        const ny = s.y + s.vy * step;
         const wall = s.type === "parry" ? 1 : A.trace(s.x, s.y, nx, ny, s.hostile ? s.r * .7 : 0);
         const x = s.x + (nx - s.x) * wall;
         const y = s.y + (ny - s.y) * wall;
@@ -897,21 +959,20 @@
 
     spawnEnemy(spawn) {
       const base = K.enemies[spawn.type];
-      const hp = base.hp * this.rules.enemyHp * (spawn.elite ? 1.85 : 1);
+      const hp = base.hp * this.enemyHp * (spawn.elite ? 1.85 : 1);
       const e = {
-        ...spawn, hp, maxHp: hp, speed: base.speed * this.rules.enemySpeed, color: base.color,
+        ...spawn, hp, maxHp: hp, speed: base.speed * this.enemySpeed, color: base.color,
         face: angle(spawn, this.player), turn: 0, vx: 0, vy: 0,
-        cooldown: (spawn.type === "shadow_ninja" ? random(1.5, 3.2) : random(.35, 1.2)) / this.rules.tempo,
+        cooldown: (spawn.type === "shadow_ninja" ? random(1.5, 3.2) : random(.35, 1.2)) / this.tempo,
         hitFlash: 0, stun: 0, frozen: 0, flameHit: 0, marks: 0, attack: 0, wind: 0, windTotal: 0,
         stage: "idle", combo: 0, aim: 0, rushHit: false, stride: 0, waypoint: null, enraged: false
       };
       this.enemies.push(e);
-      if (e.type === "boss") this.boss = e;
-      if (e.type === "miniboss") {
+      if (e.type === this.stage.boss) {
         this.boss = e;
-        K.audio.music(true, this.bossMusic);
-        K.audio.play("thunder");
-        this.onChange("miniboss");
+        K.audio.music(true, true);
+        K.audio.play(e.type === "hime" ? "gale" : "thunder");
+        this.onChange("boss");
       }
     }
 
@@ -994,6 +1055,79 @@
       e.wind -= dt;
     }
 
+    himeStep(e, dt, distance, player) {
+      if (e.stage === "idle") {
+        const clear = A.trace(e.x, e.y, player.x, player.y) === 1;
+        if (e.cooldown || distance > 380 || !clear) {
+          if (distance > 235 || !clear) this.walk(e, player, dt);
+          return;
+        }
+        e.face = e.aim = angle(e, player);
+        if (e.attack % 2 === 0) {
+          e.stage = "sakura_fan";
+          e.wind = e.windTotal = .5;
+        } else {
+          const start = random(0, TAU);
+          let destination;
+          for (const radius of [215, 165, 275]) {
+            for (let i = 0; i < 24; i++) {
+              const aim = start + i * TAU / 24;
+              const x = player.x + Math.cos(aim) * radius;
+              const y = player.y + Math.sin(aim) * radius;
+              if (!A.circleClear(x, y, e.r + 4) || Math.hypot(x - e.x, y - e.y) < 85) continue;
+              destination = { x, y };
+              break;
+            }
+            if (destination) break;
+          }
+          if (!destination) return;
+          e.destination = destination;
+          e.stage = "sakura_blink";
+          e.wind = e.windTotal = .55;
+        }
+        e.attack++;
+        return;
+      }
+      e.wind -= dt;
+      if (e.wind > 0) return;
+      if (e.stage === "sakura_blink") {
+        const origins = [{ x: e.x, y: e.y }];
+        const destination = e.destination;
+        if (K.dist(destination, player) >= 110) {
+          e.x = destination.x;
+          e.y = destination.y;
+          e.waypoint = null;
+          e.vx = e.vy = 0;
+          origins.push(e);
+        }
+        e.destination = null;
+        e.face = angle(e, player);
+        for (const origin of origins) {
+          const offset = origin === e ? TAU / 16 : 0;
+          for (let i = 0; i < 8; i++) {
+            this.projectile(origin, e.aim + offset + i * TAU / 8, 245, 1, 6, 2.15, "sakura", "#ffa0bc", true);
+          }
+          this.effect("sakura_gale", origin.x, origin.y, .42, 75, "#ffa0bc");
+        }
+        K.audio.play("gale");
+      } else {
+        const first = e.stage === "sakura_fan";
+        for (let i = 0; i < 7; i++) {
+          const aim = e.aim + (i - 3) * .17 + (first ? -.043 : .043);
+          this.projectile(e, aim, 300 + Math.min(i, 6 - i) * 15 + (first ? 0 : 5),
+            1, 6, 2.15, "sakura", "#ff8eb3", true);
+        }
+        K.audio.play("fan");
+        if (first) {
+          e.stage = "sakura_cross";
+          e.wind = .26;
+          return;
+        }
+      }
+      e.stage = "idle";
+      e.cooldown = .85 / this.tempo;
+    }
+
     minibossStep(e, dt, distance, player) {
       if (e.stage === "rush") {
         this.effect("violet_trail", e.x, e.y, .18, 37, "#a96aff", e.aim);
@@ -1017,7 +1151,7 @@
         e.wind -= dt;
         if (e.wind <= 0) {
           e.stage = "rush";
-          e.wind = e.windTotal = .18 / this.rules.tempo;
+          e.wind = e.windTotal = .18 / this.tempo;
           e.rushHit = false;
           K.audio.play("dash");
         }
@@ -1044,11 +1178,11 @@
         return;
       }
       e.stage = "idle";
-      e.cooldown = .88 / this.rules.tempo;
+      e.cooldown = .88 / this.tempo;
     }
 
     bossStep(e, dt, d, p) {
-      const tempo = this.rules.tempo;
+      const tempo = this.tempo;
       if (e.stage === "rush") {
         this.rushStep(e, dt, 228, p);
         if (e.wind <= 0) {
@@ -1105,7 +1239,7 @@
         e.wind -= dt;
         if (e.wind <= 0) {
           e.stage = "rush";
-          e.windTotal = e.wind = .23 / this.rules.tempo;
+          e.windTotal = e.wind = .23 / this.tempo;
           e.rushHit = false;
           this.effect("arc", e.x, e.y, .23, 32, "#d3a8ff", e.aim);
           K.audio.play("dash");
@@ -1117,19 +1251,20 @@
         e.aim = e.face = angle(e, p);
         e.stage = "ninja_wind";
         e.windTotal = e.wind = .55;
-        e.cooldown = 3.2 / this.rules.tempo;
+        e.cooldown = 3.2 / this.tempo;
       } else if (d > 38 || !clear) this.walk(e, p, dt);
     }
 
-    updateEnemies(dt) {
+    updateEnemies(worldStep) {
       const p = this.player;
-      const tempo = this.rules.tempo;
+      const tempo = this.tempo;
+      const dt = this.bulletTime ? worldStep * .48 : worldStep;
       for (const e of this.enemies) {
         if (e.hp <= 0 || this.phase !== "battle") continue;
-        e.hitFlash = Math.max(0, e.hitFlash - dt);
-        e.stun = Math.max(0, e.stun - dt);
-        e.frozen = Math.max(0, e.frozen - dt);
-        e.flameHit = Math.max(0, e.flameHit - dt);
+        e.hitFlash = Math.max(0, e.hitFlash - worldStep);
+        e.stun = Math.max(0, e.stun - worldStep);
+        e.frozen = Math.max(0, e.frozen - worldStep);
+        e.flameHit = Math.max(0, e.flameHit - worldStep);
         A.move(e, e.vx * dt, e.vy * dt);
         e.vx *= Math.exp(-10 * dt);
         e.vy *= Math.exp(-10 * dt);
@@ -1141,6 +1276,10 @@
         if (e.stun > 0 || e.frozen > 0) continue;
         const d = K.dist(e, p);
         e.cooldown = Math.max(0, e.cooldown - dt);
+        if (e.type === "hime") {
+          this.himeStep(e, dt, d, p);
+          continue;
+        }
         if (e.type === "miniboss") {
           this.minibossStep(e, dt, d, p);
           continue;
@@ -1220,6 +1359,7 @@
       const p = this.player;
       const slow = Math.min(this.slowMo, dt);
       this.slowMo = Math.max(0, this.slowMo - dt);
+      this.bulletTime = Math.max(0, this.bulletTime - dt);
       this.iaiFlash = Math.max(0, this.iaiFlash - dt);
       this.parryChainTimer = Math.max(0, this.parryChainTimer - dt);
       if (!this.parryChainTimer) this.parryChain = 0;
@@ -1249,7 +1389,7 @@
       for (const enemy of this.chainBursts) this.blast(enemy, 82, chainDamage, 245, "#ee5247");
       this.chainBursts.length = 0;
       this.enemies = this.enemies.filter(e => e.hp > 0);
-      if (this.phase === "battle" && !p.dash && !this.slowMo && this.wave === K.waves.length && this.boss && !this.boss.hp) {
+      if (this.phase === "battle" && !p.dash && !this.slowMo && this.finalBossDown) {
         this.finish("win");
         return;
       }
@@ -1566,6 +1706,42 @@
     const stretch = 1 + e.hitFlash * 1.9;
     const flip = Math.cos(e.face) < 0 ? -1 : 1;
     oval(ctx, 0, 9, e.r + 1, e.r * .53, "#08080caf");
+    if (e.type === "hime") {
+      const aura = ctx.createRadialGradient(0, -9, 8, 0, -9, 47);
+      aura.addColorStop(0, "#f76f996b");
+      aura.addColorStop(1, "#f76f9900");
+      oval(ctx, 0, -9, 47, 47, aura);
+      for (let i = 0; i < 6; i++) {
+        const a = time * 1.7 + i * TAU / 6;
+        oval(ctx, Math.cos(a) * 36, Math.sin(a) * 25 - 8, 4, 2, "#ffc1d388", a);
+      }
+      ctx.scale(flip, 1);
+      shape(ctx, "#8d2d51", -7, -9, 7, -9, 17, 14, 9, 20, -16, 19);
+      shape(ctx, e.hitFlash > .1 ? "#ffe4e1" : e.color, -12, -8, 12, -8, 24, 8, 15, 16, 8, 3, -7, 3, -15, 16, -23, 9);
+      shape(ctx, "#f6ae76", -10, 4, 11, 4, 14, 8, -12, 8);
+      shape(ctx, "#fff3e4", -10, -14, -12, -26, -4, -22, 4, -22, 11, -26, 10, -14, 6, -7, 0, -3, -6, -7);
+      shape(ctx, "#922743", -8, -16, -2, -14, -5, -12);
+      shape(ctx, "#922743", 8, -16, 2, -14, 5, -12);
+      oval(ctx, 0, -8, 1.7, 1, "#952a45");
+      ctx.translate(-2, -31);
+      ctx.scale(1, .55);
+      const spinning = e.stage === "sakura_fan" || e.stage === "sakura_cross";
+      ctx.rotate(time * 2 + (spinning ? (e.stage === "sakura_fan" ? e.windTotal - e.wind : .76 - e.wind) * 18 : 0));
+      oval(ctx, 0, 0, 26, 26, "#9a263d");
+      oval(ctx, 0, 0, 23.5, 23.5, "#c53e4d");
+      ctx.strokeStyle = "#eeba78";
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      for (let i = 0; i < 12; i++) {
+        const a = i * TAU / 12;
+        ctx.moveTo(0, 0);
+        ctx.lineTo(Math.cos(a) * 25, Math.sin(a) * 25);
+      }
+      ctx.stroke();
+      oval(ctx, 0, 0, 3, 3, "#ffdb9a");
+      ctx.restore();
+      return;
+    }
     if (e.enraged) {
       const aura = ctx.createRadialGradient(0, -12, 13, 0, -12, 61);
       aura.addColorStop(0, "#ff23237d");
@@ -1710,17 +1886,27 @@
       ctx.save();
       ctx.translate(spawn.x, spawn.y);
       ctx.globalAlpha = .58 + .3 * Math.sin(g.time * 27);
-      const scale = spawn.type === "boss" ? 1.8 : spawn.type === "miniboss" ? 1.45 : 1;
+      const scale = spawn.type === "boss" ? 1.8 : spawn.type === g.stage.boss ? 1.45 : 1;
       ctx.scale(scale, scale);
-      shape(ctx, spawn.type === "miniboss" ? "#c78dff" : "#f74c52", -15, -11, -10, -13, 15, 11, 11, 14);
-      shape(ctx, spawn.type === "miniboss" ? "#a255ee" : "#dd3d4c", 15, -14, 14, -9, -14, 14, -10, 6);
+      const color = spawn.type === g.stage.boss ? K.enemies[spawn.type].color : "#f74c52";
+      shape(ctx, color, -15, -11, -10, -13, 15, 11, 11, 14);
+      shape(ctx, color, 15, -14, 14, -9, -14, 14, -10, 6);
       ctx.restore();
     }
     for (const zone of g.zones) warningRing(ctx, zone.x, zone.y, zone.radius, 1 - zone.timer / zone.total,
       zone.hostile ? "#fb4e55" : "#ba72ef");
     for (const e of g.enemies) {
       if (e.hp <= 0) continue;
-      if (e.stage === "fuse") warningRing(ctx, e.x, e.y, 85, 1 - e.wind / e.windTotal, "#f64545");
+      if (e.stage === "sakura_fan") warningRing(ctx, e.x, e.y, 52, 1 - e.wind / e.windTotal, "#ff9fbd");
+      else if (e.stage === "sakura_blink") {
+        const { x, y } = e.destination;
+        const progress = 1 - e.wind / e.windTotal;
+        warningRing(ctx, x, y, 41, progress, "#ff9fbd");
+        for (let i = 0; i < 5; i++) {
+          const a = i * TAU / 5 + progress * 2;
+          oval(ctx, x + Math.cos(a) * 19, y + Math.sin(a) * 19, 10, 4, "#f597b4b5", a);
+        }
+      } else if (e.stage === "fuse") warningRing(ctx, e.x, e.y, 85, 1 - e.wind / e.windTotal, "#f64545");
       else if (e.stage === "wind") warningRing(ctx, e.x, e.y, 34, 1 - e.wind / e.windTotal, "#ee555a");
       else if (e.stage === "lightning_ring") warningRing(ctx, e.x, e.y, 65, 1 - e.wind / e.windTotal, "#ba79ff");
       else if (e.stage === "ninja_wind" || e.stage === "lightning_wind" || e.stage === "lightning_charge") {
@@ -1811,6 +1997,10 @@
         shape(ctx, "#a64967", -24, 0, -2, -3.4, 10, 0, -2, 3.4);
         shape(ctx, s.color, -11, 0, 0, -2.2, 10, 0, 0, 2.2);
         oval(ctx, 3, 0, 3.3, .7, "#fff2df");
+      } else if (s.type === "sakura") {
+        shape(ctx, "#c64e7f77", -19, 0, -2, -4, 7, 0, -2, 4);
+        oval(ctx, 0, 0, 8, 4.7, s.color);
+        oval(ctx, 2, 0, 4, 1.7, "#ffe5ee");
       } else if (s.type === "moon") {
         crescent(ctx, 13, s.color);
       } else if (s.type === "orb") {
@@ -1946,6 +2136,17 @@
         ctx.textAlign = "center";
         ctx.strokeText(fx.text, 0, -t * 29);
         ctx.fillText(fx.text, 0, -t * 29);
+      } else if (fx.type === "sakura_gale") {
+        ctx.strokeStyle = fx.color;
+        ctx.lineWidth = 2.5;
+        const radius = r * (.2 + t * .8);
+        for (let i = 0; i < 12; i++) {
+          const a = i * TAU / 12 + t * 2.2;
+          ctx.beginPath();
+          ctx.arc(0, 0, radius * (i % 2 ? 1 : .84), a, a + .38);
+          ctx.stroke();
+          oval(ctx, Math.cos(a) * radius, Math.sin(a) * radius, 6, 2.5, fx.color, a + 1);
+        }
       } else if (fx.type === "ring") {
         ctx.strokeStyle = fx.color;
         ctx.lineWidth = 2 + (1 - t) * 5;
@@ -2022,6 +2223,10 @@
     }
     ctx.restore();
     if (game) {
+      if (game.bulletTime > 0) {
+        ctx.fillStyle = "#ce3a4a19";
+        ctx.fillRect(0, 0, K.view.w, K.view.h);
+      }
       if (game.iaiFlash > 0) {
         const fade = game.iaiFlash / .24;
         const cx = K.view.w / 2;
