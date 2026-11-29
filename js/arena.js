@@ -1,62 +1,152 @@
 (() => {
   const K = window.Katana;
-  const halfW = 720;
-  const halfH = 460;
+  const halfW = 640;
+  const halfH = 360;
   const stages = [{
     name: "暮樱庭", act: "第一幕", boss: "hime", mechanism: "sakura_lantern", particles: "petals",
     ground: ["#090b10", "#0f1218", "#141821", "#11151c", "#ffffff07"],
     border: ["#39252b", "#a74143", "#bb8652", "#d28862"], pattern: "#803b362c",
-    screen: ["#613e35", "#a26c50", "#e9bd7b", "#a06e55", "#80513d", "#f2c582aa"],
-    screens: [
-      { x: -390, y: -234, w: 176, h: 34 },
-      { x: 198, y: -230, w: 176, h: 34 },
-      { x: -500, y: 35, w: 38, h: 122 },
-      { x: 462, y: 20, w: 38, h: 122 },
-      { x: -88, y: 212, w: 176, h: 35 }
-    ],
-    barrelSlots: [[-337, -293], [305, 264], [322, -294], [-326, 297], [40, -246], [78, 135]],
-    cartSlots: [[-330, 93], [334, 89], [-227, 290], [240, -65], [-242, -59], [238, 324]]
+    screen: ["#613e35", "#a26c50", "#e9bd7b", "#a06e55", "#80513d", "#f2c582aa"]
   }, {
     name: "雷雨院", act: "第二幕", boss: "miniboss", mechanism: "lamp", particles: "rain",
     ground: ["#080f1a", "#101e29", "#203440", "#182a37", "#a4e4ff1c"],
     border: ["#182941", "#3f5585", "#6284b9", "#80b3d8"], pattern: "#78a8e135",
-    screen: ["#27365f", "#374676", "#8bbbe5", "#3e5184", "#35467a", "#acdbffbb"],
-    screens: [
-      { x: -335, y: -235, w: 194, h: 32 }, { x: 141, y: 203, w: 194, h: 32 },
-      { x: 325, y: -205, w: 34, h: 155 }, { x: -359, y: 50, w: 34, h: 155 }
-    ],
-    barrelSlots: [[-460, -270], [460, 270], [100, -280], [-100, 280], [422, -104], [-422, 104]],
-    cartSlots: [[-470, 220], [470, -220], [-450, -100], [450, 100], [-160, -328], [160, 328]]
+    screen: ["#27365f", "#374676", "#8bbbe5", "#3e5184", "#35467a", "#acdbffbb"]
   }, {
     name: "赤月阵", act: "第三幕", boss: "boss", mechanism: "shrine", particles: "embers",
     ground: ["#180b12", "#211019", "#321721", "#29131d", "#ef9b7510"],
     border: ["#3c1926", "#a83d3b", "#cc8150", "#ef8b58"], pattern: "#be403d58",
-    screen: ["#672a35", "#812d3d", "#e48451", "#8f313c", "#6c2638", "#ffc47bdb"],
-    screens: [
-      { x: -408, y: -248, w: 108, h: 32 }, { x: 300, y: -248, w: 108, h: 32 },
-      { x: -408, y: 216, w: 108, h: 32 }, { x: 300, y: 216, w: 108, h: 32 },
-      { x: -82, y: -302, w: 164, h: 32 }, { x: -82, y: 270, w: 164, h: 32 }
-    ],
-    barrelSlots: [[-470, -140], [470, 140], [470, -140], [-470, 140], [-180, -335], [180, 335]],
-    cartSlots: [[-540, -245], [540, 245], [-540, 245], [540, -245], [-245, 312], [245, -312]]
+    screen: ["#672a35", "#812d3d", "#e48451", "#8f313c", "#6c2638", "#ffc47bdb"]
   }, {
     name: "雪夜天守", act: "第四幕", boss: "sword_saint", mechanism: "brazier", particles: "snow",
     ground: ["#080f1a", "#172a3b", "#273f52", "#203547", "#b8e2ff26"],
     border: ["#1b3047", "#4f7795", "#92bdd2", "#cceafa"], pattern: "#a8d9f568",
-    screen: ["#456281", "#779db7", "#e3f5ff", "#91bcda", "#53758f", "#e0f5ffdc"],
-    screens: [
-      { x: -495, y: -221, w: 210, h: 32 }, { x: 285, y: -221, w: 210, h: 32 },
-      { x: -495, y: -153, w: 32, h: 298 }, { x: 463, y: -153, w: 32, h: 298 },
-      { x: -265, y: 111, w: 134, h: 32 }, { x: 131, y: 111, w: 134, h: 32 }
-    ],
-    barrelSlots: [[-545, -272], [545, -272], [-327, 210], [327, 210], [-155, -174], [155, -174]],
-    cartSlots: [[-565, 192], [565, 192], [-350, -331], [350, -331], [-112, 260], [112, 260]]
+    screen: ["#456281", "#779db7", "#e3f5ff", "#91bcda", "#53758f", "#e0f5ffdc"]
   }];
-  let stage = stages[0];
+  const rect = (x, y, w, h) => ({ x, y, w, h });
+  const corners = (w, h) => [-halfW, halfW - w].flatMap(x =>
+    [-halfH, halfH - h].map(y => rect(x, y, w, h)));
+  const bridges = [-224, 88].map(y => rect(-72, y, 144, 136));
+  const layouts = {
+    cross: {
+      layoutName: "十字社殿", walls: corners(210, 120),
+      screens: [rect(-276, -118, 100, 26), rect(176, 92, 100, 26)],
+      spawnAnchors: [[-480, -150], [480, 150], [-320, 225], [320, -225], [0, 270], [0, -270]],
+      mechanismSlots: [[-564, 0], [564, 0]], totemSlots: [[-350, 0], [350, 0], [0, 245]]
+    },
+    ring: {
+      layoutName: "回字水庭", waters: [rect(-120, -75, 240, 150)], playerSpawn: [-280, 0],
+      screens: [rect(-215, -154, 124, 25), rect(91, 129, 124, 25),
+        rect(-407, 42, 26, 109), rect(381, -151, 26, 109)],
+      spawnAnchors: [[-480, -190], [-480, 195], [-145, 230], [145, -230], [320, 190], [490, 0]],
+      mechanismSlots: [[-535, -24], [535, 24]], totemSlots: [[0, -210], [0, 215], [305, 0]]
+    },
+    twin_bridge: {
+      layoutName: "双桥分庭", waters: [rect(-72, -360, 144, 136), rect(-72, -88, 144, 176),
+        rect(-72, 224, 144, 136)], playerSpawn: [-225, 0],
+      screens: [rect(-350, -83, 24, 136), rect(326, -53, 24, 136)],
+      spawnAnchors: [[-480, -220], [-480, 240], [-140, 120], [155, -120], [420, -200], [535, 180]],
+      mechanismSlots: [[-515, -110], [430, 110]], totemSlots: [[-215, -220], [210, 0], [210, 220]]
+    },
+    gallery: {
+      layoutName: "狭长御道", walls: [rect(-640, -360, 1280, 105), rect(-640, 255, 1280, 105)],
+      screens: [-440, -60, 320].flatMap(x => [-200, 169].map(y => rect(x, y, 120, 31))),
+      spawnAnchors: [[-485, -95], [-485, 90], [-250, 120], [250, -125], [470, -85], [470, 105]],
+      mechanismSlots: [[-548, 0], [548, 0]], totemSlots: [[-330, 0], [330, 0], [40, -100]]
+    },
+    stepped: {
+      layoutName: "错落折庭", walls: [rect(-640, -360, 310, 145), rect(330, 215, 310, 145)],
+      screens: [rect(-266, -195, 118, 29), rect(148, 166, 118, 29)],
+      spawnAnchors: [[-510, -140], [-240, 240], [-180, -255], [200, 248], [430, 140], [480, -230]],
+      mechanismSlots: [[-480, 90], [480, -90]], totemSlots: [[-345, 35], [345, -35], [55, 238]]
+    },
+    octagon: {
+      layoutName: "八角决战大殿", walls: [...corners(195, 36), ...corners(146, 72), ...corners(97, 108), ...corners(48, 144)],
+      screens: [rect(-427, -190, 116, 28), rect(311, 162, 116, 28)],
+      bossSpawn: [0, -252],
+      spawnAnchors: [[-505, -125], [-505, 155], [-240, 260], [240, -260], [505, -155], [505, 125]],
+      mechanismSlots: [[-552, -25], [552, 25]], totemSlots: [[-350, 0], [350, 0], [0, 230]]
+    }
+  };
+  const normalLayouts = ["cross", "ring", "twin_bridge", "gallery", "stepped"];
+  let stage;
 
   function setStage(wave) {
-    stage = stages[Math.floor((Math.max(1, wave) - 1) / 3) % 4];
+    const act = Math.floor((wave - 1) / 3) % 4;
+    const layoutKey = K.waveMode(wave) === "boss" ? "octagon"
+      : normalLayouts[(wave - 1 - Math.floor(wave / 3)) % normalLayouts.length];
+    const layout = layouts[layoutKey];
+    const { walls = [], waters = [], playerSpawn = [0, 0] } = layout;
+    const solids = [...layout.screens, ...walls];
+    stage = { ...stages[act], ...layout, layoutKey, walls, waters, solids,
+      terrain: [...solids, ...waters], playerSpawn, waterColor: ["#442e4a", "#184354", "#53263b", "#32617b"][act] };
+    const reserved = [playerSpawn, ...layout.mechanismSlots, ...layout.totemSlots, ...layout.spawnAnchors];
+    if (layout.bossSpawn) reserved.push(layout.bossSpawn);
+    const slots = [];
+    for (const y of [-280, 280, -120, 120, 0]) {
+      for (const x of [-540, 540, -420, 420, -300, 300, -180, 180, 0]) {
+        if (circleClear(x, y, 24) && reserved.every(([px, py]) => Math.hypot(x - px, y - py) >= 58)) slots.push([x, y]);
+      }
+    }
+    stage.barrelSlots = slots.slice(0, 6);
+    stage.cartSlots = slots.slice(6, 12);
+    stage.openFloor = openFloor(walls);
+    stage.trapSlots = trapSlots(wave, [...reserved, ...stage.barrelSlots, ...stage.cartSlots]);
+    stage.detailSlots = [];
+    for (const x of [-545, -465, -370, -245, -95, 95, 245, 370, 465, 545]) {
+      for (const y of [-294, -146, 142, 292]) {
+        if (circleClear(x, y, 26)) stage.detailSlots.push([x, y]);
+      }
+    }
     return stage;
+  }
+  setStage(1);
+
+  function openFloor(walls) {
+    const xs = [...new Set([-halfW, halfW, ...walls.flatMap(w => [w.x, w.x + w.w])])].sort((a, b) => a - b);
+    const ys = [...new Set([-halfH, halfH, ...walls.flatMap(w => [w.y, w.y + w.h])])].sort((a, b) => a - b);
+    const floor = [];
+    for (let row = 1; row < ys.length; row++) {
+      let run = null;
+      for (let col = 1; col < xs.length; col++) {
+        const x = xs[col - 1], y = ys[row - 1];
+        const w = xs[col] - x, h = ys[row] - y;
+        if (walls.some(wall => x >= wall.x && x < wall.x + wall.w && y >= wall.y && y < wall.y + wall.h)) {
+          run = null;
+        } else if (run) run.w += w;
+        else {
+          run = rect(x, y, w, h);
+          floor.push(run);
+        }
+      }
+    }
+    return floor;
+  }
+
+  function clipOpen(ctx) {
+    ctx.beginPath();
+    for (const r of stage.openFloor) ctx.rect(r.x, r.y, r.w, r.h);
+    ctx.clip();
+  }
+
+  function trapSlots(wave, reserved) {
+    const spots = [];
+    const points = [];
+    if (stage.layoutKey === "twin_bridge") points.push([0, -156], [0, 156]);
+    for (let y = -300; y <= 300; y += 60) {
+      for (let x = -570; x <= 570; x += 60) points.push([x, y]);
+    }
+    const rng = K.createRng(Math.imul(wave, 0x51ed270b));
+    const ranked = points.map((point, i) => ({ point, rank: (stage.layoutKey === "twin_bridge" && i < 2 ? -1 : 0) + rng() }));
+    ranked.sort((a, b) => a.rank - b.rank);
+    for (const { point } of ranked) {
+      const [x, y] = point;
+      if (!circleClear(x, y, 36) || reserved.some(([px, py]) => Math.hypot(x - px, y - py) < 65) ||
+          spots.some(([px, py]) => Math.hypot(x - px, y - py) < 100)) continue;
+      spots.push(point);
+      if (spots.length === 7) break;
+    }
+    return spots;
   }
 
   function rectHit(ax, ay, bx, by, r, padX, padY = padX) {
@@ -83,15 +173,15 @@
     return near;
   }
 
-  function trace(ax, ay, bx, by, pad = 0) {
+  function trace(ax, ay, bx, by, pad = 0, reflected = false) {
     let hit = 1;
-    for (const screen of stage.screens) hit = Math.min(hit, rectHit(ax, ay, bx, by, screen, pad));
+    for (const screen of reflected ? stage.walls : stage.solids) hit = Math.min(hit, rectHit(ax, ay, bx, by, screen, pad));
     return hit;
   }
 
-  function circleClear(x, y, radius) {
+  function circleClear(x, y, radius, terrain = stage.terrain) {
     if (Math.abs(x) > halfW - radius || Math.abs(y) > halfH - radius) return false;
-    for (const s of stage.screens) {
+    for (const s of terrain) {
       const dx = x - K.clamp(x, s.x, s.x + s.w);
       const dy = y - K.clamp(y, s.y, s.y + s.h);
       if (dx * dx + dy * dy < radius * radius) return false;
@@ -99,13 +189,13 @@
     return true;
   }
 
-  function bodyTrace(ax, ay, bx, by, radius) {
+  function bodyTrace(ax, ay, bx, by, radius, terrain = stage.terrain) {
     const pad = radius - 1e-7;
     const dx = bx - ax;
     const dy = by - ay;
     const length = dx * dx + dy * dy;
     let hit = 1;
-    for (const screen of stage.screens) {
+    for (const screen of terrain) {
       if (rectHit(ax, ay, bx, by, screen, pad) >= hit) continue;
       hit = Math.min(hit, rectHit(ax, ay, bx, by, screen, pad, 0), rectHit(ax, ay, bx, by, screen, 0, pad));
       if (!hit || !length) continue;
@@ -124,15 +214,18 @@
     return hit;
   }
 
-  function rushLimit(body, dx, dy) {
+  function rushLimit(body, dx, dy, terrain = stage.terrain) {
     const wallX = dx ? (Math.sign(dx) * (halfW - body.r) - body.x) / dx : 1;
     const wallY = dy ? (Math.sign(dy) * (halfH - body.r) - body.y) / dy : 1;
     const limit = Math.max(0, Math.min(1, wallX, wallY));
-    return limit * bodyTrace(body.x, body.y, body.x + dx * limit, body.y + dy * limit, body.r);
+    return limit * bodyTrace(body.x, body.y, body.x + dx * limit, body.y + dy * limit, body.r, terrain);
   }
 
   function sweep(body, dx, dy) {
-    const limit = rushLimit(body, dx, dy);
+    return slide(body, dx, dy, rushLimit(body, dx, dy));
+  }
+
+  function slide(body, dx, dy, limit) {
     const fraction = limit < 1 ? Math.max(0, limit - 1e-5 / Math.hypot(dx, dy)) : 1;
     const x = body.x + dx * fraction;
     const y = body.y + dy * fraction;
@@ -143,54 +236,69 @@
   }
 
   function move(body, dx, dy) {
-    const startX = body.x;
-    const startY = body.y;
-    let resolved = false;
-    body.x = K.clamp(body.x + dx, -halfW + body.r, halfW - body.r);
-    body.y = K.clamp(body.y + dy, -halfH + body.r, halfH - body.r);
-    for (const s of stage.screens) {
-      const x = K.clamp(body.x, s.x, s.x + s.w);
-      const y = K.clamp(body.y, s.y, s.y + s.h);
-      const nx = body.x - x;
-      const ny = body.y - y;
-      const distance = Math.hypot(nx, ny);
-      if (distance >= body.r) continue;
-      resolved = true;
-      const pad = body.r + 1e-5;
-      if (distance > 0) {
-        body.x = x + nx * pad / distance;
-        body.y = y + ny * pad / distance;
-        continue;
+    const limit = rushLimit(body, dx, dy);
+    if (slide(body, dx, dy, limit)) return true;
+    // Keep moving along the bank or wall when one axis is blocked.
+    sweep(body, dx * (1 - limit), 0);
+    sweep(body, 0, dy * (1 - limit));
+    return false;
+  }
+
+  function dashDistance(body, dx, dy, distance) {
+    const max = distance + 125;
+    const limit = rushLimit(body, dx * max, dy * max, stage.solids);
+    const end = Math.min(distance, Math.max(0, limit * max - 1e-4));
+    const clear = d => circleClear(body.x + dx * d, body.y + dy * d, body.r);
+    if (clear(end)) return end;
+    const far = limit * max - 1e-4;
+    for (let d = end + 2; d < far; d += 2) if (clear(d)) return d;
+    if (far > end && clear(far)) return far;
+    for (let d = end - 2; d > 0; d -= 2) if (clear(d)) return d;
+    return 0;
+  }
+
+  function projectPoint(x, y, radius, terrain) {
+    const inset = radius + 1e-3;
+    const px = K.clamp(x, -halfW + inset, halfW - inset);
+    const py = K.clamp(y, -halfH + inset, halfH - inset);
+    if (circleClear(px, py, radius, terrain)) return { x: px, y: py };
+    const xs = [px], ys = [py];
+    for (const obstacle of terrain) {
+      xs.push(obstacle.x - inset, obstacle.x + obstacle.w + inset);
+      ys.push(obstacle.y - inset, obstacle.y + obstacle.h + inset);
+    }
+    let best = Infinity, point;
+    for (const cx of xs) {
+      for (const cy of ys) {
+        const distance = (cx - x) ** 2 + (cy - y) ** 2;
+        if (distance >= best || !circleClear(cx, cy, radius, terrain)) continue;
+        best = distance;
+        point = { x: cx, y: cy };
       }
-      const left = body.x - s.x;
-      const right = s.x + s.w - body.x;
-      const top = body.y - s.y;
-      const bottom = s.y + s.h - body.y;
-      const edge = Math.min(left, right, top, bottom);
-      if (edge === left) body.x = s.x - pad;
-      else if (edge === right) body.x = s.x + s.w + pad;
-      else if (edge === top) body.y = s.y - pad;
-      else body.y = s.y + s.h + pad;
     }
-    if (resolved && (dx || dy) && !circleClear(body.x, body.y, body.r)) {
-      body.x = startX;
-      body.y = startY;
-      sweep(body, dx, dy);
-    }
+    return point;
+  }
+
+  function groundPoint(x, y) {
+    return projectPoint(x, y, 4, stage.walls);
+  }
+
+  function fissureReach(body, dx, dy) {
+    return rushLimit(body, dx, dy, stage.solids);
   }
 
   function route(body, target) {
     const clear = (from, to) => bodyTrace(from.x, from.y, to.x, to.y, body.r) === 1;
-    if (clear(body, target)) return target;
-    const goal = { x: target.x, y: target.y, r: body.r };
-    move(goal, 0, 0);
-    if (clear(body, goal)) return target;
+    if (Math.abs(target.x) <= halfW - body.r && Math.abs(target.y) <= halfH - body.r && clear(body, target)) return target;
+    const goal = circleClear(target.x, target.y, body.r) ? target
+      : projectPoint(target.x, target.y, body.r, stage.terrain);
+    if (goal !== target && clear(body, goal)) return goal;
     const pad = body.r + 6;
     const nodes = [{ point: goal, cost: Infinity }];
-    for (const screen of stage.screens) {
+    for (const screen of stage.terrain) {
       for (const x of [screen.x - pad, screen.x + screen.w + pad]) {
         for (const y of [screen.y - pad, screen.y + screen.h + pad]) {
-          if (Math.abs(x) > halfW - body.r || Math.abs(y) > halfH - body.r) continue;
+          if (!circleClear(x, y, body.r)) continue;
           const point = { x, y };
           if (K.dist(body, point) <= 2) continue;
           nodes.push({ point, cost: Infinity });
@@ -214,7 +322,7 @@
           next = node;
         }
       }
-      if (!next) return target;
+      if (!next) return body;
       next.done = true;
       current = next;
     }
@@ -222,7 +330,8 @@
   }
 
   function prop(type, [x, y], r, mechanism = false) {
-    return { type, x, y, r, mechanism, hp: type === "barrel" ? 24 : 1, alive: true,
+    const hp = type === "curse_lantern" ? 72 : type === "cursed_urn" ? 26 : type === "barrel" ? 24 : 1;
+    return { type, x, y, r, mechanism, hp, maxHp: hp, alive: true,
       cooldown: 0, moving: false, vx: 0, vy: 0, hit: new Set() };
   }
 
@@ -233,11 +342,24 @@
     for (let i = 0; i < 2; i++) objects.push(prop("barrel", barrelSlots[(offset + i * 2) % 6], 15));
     objects.push(prop("cart", cartSlots[offset % 6], 20));
     if (wave === K.waves.length) objects.push(prop("cart", cartSlots[(offset + 3) % 6], 20));
-    objects.push(prop(stage.mechanism, [-639, -27], 17, true), prop(stage.mechanism, [639, -27], 17, true));
+    for (const point of stage.mechanismSlots) objects.push(prop(stage.mechanism, point, 17, true));
+    const spikes = wave % 3 === 0 ? 3 : 2;
+    const lanterns = wave === 1 ? 1 : 2;
+    for (let i = 0; i < spikes; i++) {
+      const spike = prop("spike_trap", stage.trapSlots[i], 34);
+      spike.cycle = i * .56;
+      objects.push(spike);
+    }
+    for (let i = 0; i < lanterns; i++) {
+      const lantern = prop("curse_lantern", stage.trapSlots[3 + i], 18);
+      lantern.pulse = 2.4 + i * .85;
+      objects.push(lantern);
+    }
+    for (let i = 0; i < 2; i++) objects.push(prop("cursed_urn", stage.trapSlots[5 + i], 16));
     return objects;
   }
 
-  function reinforce(objects, player, preferCart) {
+  function reinforce(objects, player, preferCart, enemies) {
     const barrels = objects.filter(p => p.alive && p.type === "barrel").length;
     const carts = objects.filter(p => p.alive && p.type === "cart").length;
     if (barrels >= 3 && carts >= 2) return null;
@@ -250,6 +372,7 @@
       const [x, y] = point;
       const d = Math.hypot(player.x - x, player.y - y);
       if (d < r + player.r + 8 || d >= distance) continue;
+      if (enemies.some(e => e.hp > 0 && Math.hypot(e.x - x, e.y - y) < e.r + r + 4)) continue;
       if (objects.some(p => p.alive && Math.hypot(p.x - x, p.y - y) < p.r + r + 4)) continue;
       distance = d;
       slot = point;
@@ -391,6 +514,240 @@
     }
   }
 
+  function floorDetails(ctx, time) {
+    const { particles, detailSlots } = stage;
+    for (const [i, [x, y]] of detailSlots.entries()) {
+      ctx.save();
+      ctx.translate(x, y);
+      if (particles === "petals") {
+        if (i % 5 === 0) stoneLantern(ctx, false);
+        else {
+          ctx.fillStyle = "#88817b42";
+          for (let n = -1; n <= 1; n++) {
+            ctx.beginPath();
+            ctx.ellipse(n * 17, (n % 2) * 5, 9, 5.5, n * .25, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      } else if (particles === "rain") {
+        ctx.fillStyle = "#78a9c326";
+        ctx.beginPath();
+        ctx.ellipse(0, 2, 20 + i % 5, 5, -.19, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#d2eeff44";
+        ctx.beginPath();
+        ctx.moveTo(-12, 1);
+        ctx.lineTo(7 + Math.sin(time * 3 + i) * 4, -1);
+        ctx.stroke();
+        if (i % 5 === 0) {
+          ctx.rotate(-.4);
+          ctx.fillStyle = "#080d18";
+          ctx.fillRect(-2, -23, 3, 30);
+          ctx.beginPath();
+          ctx.moveTo(0, -22);
+          ctx.lineTo(21, -22);
+          ctx.lineTo(13, -17);
+          ctx.lineTo(18, -12);
+          ctx.lineTo(0, -10);
+          ctx.fill();
+        }
+      } else if (particles === "embers") {
+        ctx.strokeStyle = "#dd54434b";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(-22, 9);
+        ctx.lineTo(-11, 5);
+        ctx.lineTo(-5, -5);
+        ctx.lineTo(11, -3);
+        ctx.lineTo(23, -11);
+        ctx.moveTo(-5, -5);
+        ctx.lineTo(-11, -12);
+        ctx.stroke();
+        if (i % 4 === 0) {
+          ctx.rotate(i * .6);
+          ctx.fillStyle = "#64282d";
+          ctx.fillRect(-10, -7, 19, 16);
+          ctx.fillStyle = "#9e4345";
+          ctx.fillRect(-7, -8, 11, 3);
+          ctx.fillStyle = "#ffc17b80";
+          ctx.fillRect(12, -7 - Math.sin(time * 2 + i) * 5, 2, 2);
+        }
+      } else if (i % 5 === 0) stoneLantern(ctx, true);
+      else {
+        ctx.strokeStyle = "#afc9dd37";
+        ctx.beginPath();
+        ctx.moveTo(-20, 10);
+        ctx.lineTo(-6, -2);
+        ctx.lineTo(6, -5);
+        ctx.lineTo(21, -14);
+        ctx.moveTo(-6, -2);
+        ctx.lineTo(-13, -11);
+        ctx.stroke();
+        if (i % 3 === 0) {
+          ctx.fillStyle = "#b3495ba8";
+          for (const [bx, by] of [[-13, -11], [6, -5], [19, -14]]) {
+            ctx.beginPath();
+            ctx.arc(bx, by, 2.3, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+      ctx.restore();
+    }
+  }
+
+  function stoneLantern(ctx, snowy) {
+    ctx.fillStyle = "#0c1926";
+    ctx.fillRect(-11, 4, 22, 5);
+    ctx.fillStyle = snowy ? "#648293" : "#405459";
+    ctx.fillRect(-4, -9, 8, 15);
+    ctx.fillRect(-8, -15, 16, 8);
+    ctx.fillStyle = snowy ? "#bad9e5" : "#769168";
+    ctx.beginPath();
+    ctx.moveTo(-12, -15);
+    ctx.lineTo(0, -23);
+    ctx.lineTo(12, -15);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = snowy ? "#ffe0a4a6" : "#dfb47b70";
+    ctx.fillRect(-3, -13, 6, 4);
+  }
+
+  function drawHazard(ctx, p, time) {
+    if (p.type === "spike_trap") {
+      const raised = p.cycle >= 3.38;
+      const warning = p.cycle >= 2.6 && !raised;
+      const pulse = Math.sin(p.cycle * 34);
+      ctx.fillStyle = "#211b20d9";
+      ctx.fillRect(-24, -24, 48, 48);
+      ctx.strokeStyle = raised ? "#ff6b51" : warning ? (pulse > 0 ? "#ed5753" : "#9f3a40") : "#82674e";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-24, -24, 48, 48);
+      for (const y of [-15, 0, 15]) {
+        for (const x of [-15, 0, 15]) {
+          ctx.fillStyle = "#71533d";
+          ctx.fillRect(x - 3, y - 2, 6, 4);
+          if (raised || warning) {
+            ctx.fillStyle = raised ? "#ffd3a0" : "#c16756";
+            ctx.beginPath();
+            ctx.moveTo(x - 4, y + 3);
+            ctx.lineTo(x + 1, y - (raised ? 14 : 4 + pulse * 1.5));
+            ctx.lineTo(x + 4, y + 2);
+            ctx.fill();
+          }
+        }
+      }
+      return;
+    }
+    const eye = p.type === "curse_lantern";
+    ctx.fillStyle = eye ? "#30223d" : "#324038";
+    ctx.beginPath();
+    ctx.ellipse(0, 3, eye ? 14 : 15, 16, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = eye ? "#bf7fe8" : "#9ac75e";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = eye ? "#d59cff" : "#b7e172";
+    ctx.beginPath();
+    ctx.ellipse(0, -5, eye ? 10 : 6, eye ? 4 : 8 + Math.sin(time * 8) * 2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = eye ? "#44234f" : "#805aab";
+    ctx.fillRect(-1.5, -9, 3, 8);
+    ctx.fillStyle = "#211926";
+    ctx.fillRect(-17, -23, 34, 4);
+    ctx.fillStyle = eye ? "#ce8cf0" : "#afd56b";
+    ctx.fillRect(-17, -23, 34 * p.hp / p.maxHp, 4);
+  }
+
+  function terrainArt(ctx, time) {
+    const { walls, waters, border, layoutKey, waterColor, particles } = stage;
+    floorDetails(ctx, time);
+    for (const { x, y, w, h } of waters) {
+      ctx.fillStyle = "#0b101b";
+      ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = waterColor;
+      ctx.fillRect(x + 5, y + 5, w - 10, h - 10);
+      ctx.strokeStyle = border[2];
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x + 2, y + 2, w - 4, h - 4);
+      ctx.strokeStyle = particles === "snow" ? "#b4e4f67c" : "#e2c0c653";
+      for (let i = 0; i < 12; i++) {
+        const px = x + 18 + i * 53 % (w - 36);
+        const py = y + 14 + i * 41 % (h - 28);
+        ctx.beginPath();
+        ctx.moveTo(px - 10, py);
+        if (particles === "snow") {
+          ctx.lineTo(px, py - 7);
+          ctx.lineTo(px + 3, py + 4);
+          ctx.lineTo(px + 12, py - 4);
+        } else {
+          ctx.quadraticCurveTo(px, py + 6 * Math.sin(time * 2 + i), px + 10, py);
+        }
+        ctx.stroke();
+        if (particles === "petals" && i % 3 === 0) {
+          ctx.fillStyle = "#789662";
+          ctx.beginPath();
+          ctx.ellipse(px, py + 6, 8, 4, -.3, .3, 6);
+          ctx.fill();
+        }
+      }
+    }
+    if (layoutKey === "twin_bridge") {
+      for (const { x, y, w, h } of bridges) {
+        ctx.fillStyle = "#79372c";
+        ctx.fillRect(x - 12, y, w + 24, h);
+        for (let n = x - 10; n <= x + w; n += 14) {
+          ctx.fillStyle = "#ad5540";
+          ctx.fillRect(n, y + 6, 11, h - 12);
+        }
+        for (const rail of [y + 2, y + h - 7]) {
+          ctx.fillStyle = "#e98b57";
+          ctx.fillRect(x - 15, rail, w + 30, 5);
+          ctx.fillStyle = "#592830";
+          for (let n = x - 12; n <= x + w + 12; n += 28) ctx.fillRect(n, rail - 4, 5, 12);
+        }
+        if (particles === "snow") {
+          for (const sx of [x - 31, x + w + 31]) {
+            ctx.save();
+            ctx.translate(sx, y + 10);
+            stoneLantern(ctx, true);
+            ctx.restore();
+          }
+        }
+      }
+    }
+    for (const { x, y, w, h } of walls) {
+      ctx.fillStyle = "#080910";
+      ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = "#191821";
+      ctx.fillRect(x + 4, y + 4, w - 8, h - 11);
+      ctx.strokeStyle = "#34303a";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (let n = 13; n < w - 4; n += 16) {
+        ctx.moveTo(x + n, y + 5);
+        ctx.lineTo(x + n, y + h - 8);
+      }
+      ctx.stroke();
+      ctx.strokeStyle = border[2];
+      ctx.strokeRect(x + 2, y + 2, w - 4, h - 4);
+    }
+    if (layoutKey === "octagon") {
+      for (const inset of [0, 9]) {
+        const w = 617 - inset, h = 337 - inset;
+        const points = [[-421, -h], [421, -h], [w, -195], [w, 195],
+          [421, h], [-421, h], [-w, 195], [-w, -195]];
+        ctx.beginPath();
+        ctx.moveTo(...points[0]);
+        for (const point of points.slice(1)) ctx.lineTo(...point);
+        ctx.closePath();
+        ctx.strokeStyle = border[inset ? 2 : 1];
+        ctx.lineWidth = inset ? 1 : 3;
+        ctx.stroke();
+      }
+    }
+  }
+
   function cover(ctx) {
     const palette = stage.screen;
     for (const s of stage.screens) {
@@ -467,7 +824,9 @@
       ctx.beginPath();
       ctx.ellipse(1, 8, p.r + 3, p.r * .59, 0, 0, Math.PI * 2);
       ctx.fill();
-      if (p.type === "barrel") {
+      if (p.type === "spike_trap" || p.type === "curse_lantern" || p.type === "cursed_urn") {
+        drawHazard(ctx, p, time);
+      } else if (p.type === "barrel") {
         ctx.fillStyle = "#a44137";
         ctx.fillRect(-12, -12, 24, 23);
         ctx.fillStyle = "#d9875b";
@@ -587,5 +946,5 @@
     }
   }
 
-  K.arena = { halfW, halfH, get screens() { return stage.screens; }, setStage, trace, circleClear, bodyTrace, rushLimit, sweep, move, route, props, reinforce, floor, cover, objects };
+  K.arena = { halfW, halfH, setStage, trace, groundPoint, fissureReach, clipOpen, circleClear, bodyTrace, rushLimit, dashDistance, sweep, move, route, props, reinforce, floor, terrainArt, cover, objects };
 })();

@@ -206,6 +206,20 @@ window.Katana = window.Katana || {};
       { ronin: 2, paper_doll: 1, thunder_drum: 1, musketeer: 1, snow_fox: 2, shield_oni: 1, sword_saint: 1 }
     ]
   ];
+  const campaignModes = ["skirmish", "seal_break", "boss", "assassinate", "seal_break", "boss",
+    "skirmish", "assassinate", "boss", "seal_break", "assassinate", "boss"];
+  const endlessModes = ["boss", "assassinate", "seal_break"];
+  K.waveMode = wave => campaignModes[wave - 1] ?? endlessModes[wave % 3];
+  K.waveObjectives = {
+    skirmish: "⚔️ 斩妖阵", boss: "👹 守幕决战",
+    seal_break: "🕯️ 破印战", assassinate: "🎯 斩首令"
+  };
+  K.soulResonance = [
+    { name: "", damage: 1, cooldown: 1, intent: 1 },
+    { name: "四象剑鸣", damage: 1.12, cooldown: .92, intent: 1 },
+    { name: "八荒剑意", damage: 1.22, cooldown: .86, intent: 1.15 }
+  ];
+  K.campTeaCost = 35;
   K.journey = {
     1: { story: "赤月悬空，踏入暮樱庭" },
     3: { story: "暮樱深处，花伞鬼姬现身", boss: "hime", mark: "✿", short: "花伞" },
@@ -259,6 +273,7 @@ window.Katana = window.Katana || {};
     crimson_harvest: { slot: "ult", icon: "🩸", title: "血樱收割", kills: [4, 3, 2], intent: [18, 26, 35],
       tiers: [[4, 18], [3, 26], [2, 35]].map(([n, i]) => `奥义立即补满盾，斩杀满 ${n} 敌时回复 1 格生命和 ${i} 剑意。`) },
     rice: { icon: "🍙", title: "饭团休整", tiers: ["立即恢复 1 格生命。"] },
+    provisions: { icon: "🔥", title: "营地薪火", tiers: ["立即获得 20 魂火。"] },
     matcha: { icon: "🍵", title: "玉露抹茶", tiers: ["立即补满护盾，获得 35 剑意。"] }
   };
   K.rerollCost = 25;

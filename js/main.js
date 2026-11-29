@@ -5,7 +5,7 @@
   if (webPlay) document.head.append(byId("web-manifest").content.cloneNode(true));
   const ui = {
     game: byId("game"), arena: byId("arena"), hud: byId("hud"), health: byId("health"),
-    ammo: byId("ammo"), wave: byId("wave"), boss: byId("boss"), bossFill: byId("boss-fill"),
+    ammo: byId("ammo"), wavePlace: byId("wave-place"), waveMode: byId("wave-mode"), boss: byId("boss"), bossFill: byId("boss-fill"),
     magazine: byId("magazine"), ammoLabel: byId("ammo-label"), reloadTrack: byId("reload-track"), reloadFill: byId("reload-fill"),
     intent: byId("intent"), intentRank: byId("intent-rank"), intentFill: byId("intent-fill"), blessings: byId("blessings-bar"),
     soulHud: byId("soul-hud"), forge: byId("forge-bar"), forgeBalance: byId("forge-balance"),
@@ -17,7 +17,7 @@
     dojoButton: byId("btn-dojo"), codexButton: byId("btn-codex"),
     runSelect: byId("run-select"), heroes: byId("hero-select"), heroDetail: byId("hero-detail"),
     challengeBanner: byId("challenge-banner"), challengeStatus: byId("challenge-status"), free: byId("btn-free"),
-    reroll: byId("btn-reroll"), journey: byId("journey-bar"), slots: byId("slot-strip"), quest: byId("main-quest"),
+    reroll: byId("btn-reroll"), campTea: byId("camp-tea"), depart: byId("camp-depart"), journey: byId("journey-bar"), slots: byId("slot-strip"), quest: byId("main-quest"),
     records: byId("records"), controls: byId("controls"), rotate: byId("rotate"), closeRotate: byId("btn-rotate"),
     sealButton: byId("btn-seals"), sealGrid: byId("seal-grid"), sealToast: byId("seal-toast"),
     poster: byId("poster-modal"), posterImage: byId("poster-image"), posterDownload: byId("poster-download"),
@@ -188,7 +188,7 @@
   const moveKeys = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
   const dashKeys = new Set(["Space", "ShiftLeft", "ShiftRight"]);
   const step = 1 / 60;
-  const soulSlots = Object.entries(K.soulSlots);
+  const soulCategories = Object.entries(K.soulSlots);
   const forgeButtons = Object.entries(K.forges).map(([id, rule]) => {
     const button = document.createElement("button");
     const label = document.createElement("span");
@@ -201,7 +201,7 @@
       game.forge(id);
       updateForge();
     });
-    ui.forge.append(button);
+    ui.forge.insertBefore(button, ui.campTea);
     return { id, rule, button, label, price };
   });
   const weaponShapes = {
@@ -392,24 +392,36 @@
 
   function updateSlots() {
     ui.slots.replaceChildren();
-    ui.slots.classList.toggle("resonant", game.resonance);
-    for (const [id, slot] of soulSlots) {
+    ui.slots.classList.toggle("resonant", Boolean(game.resonance));
+    for (const { id, level } of game.soulSummary()) {
+      const soul = K.soulCards[id];
       const item = document.createElement("span");
-      const label = document.createElement("strong");
-      const value = document.createElement("span");
-      const soul = game.bladeSlots[id];
-      item.className = `slot-cell slot-${id}`;
-      label.textContent = `${slot.icon} ${slot.name}`;
-      value.textContent = soul ? `${K.soulCards[soul.id].title} Lv.${soul.level}` : "空槽";
-      item.append(label, value);
+      item.className = "slot-cell slot-" + soul.slot;
+      item.textContent = soul.icon + " " + soul.title + " Lv." + level;
       ui.slots.append(item);
     }
-    if (game.resonance) {
-      const caption = document.createElement("span");
-      caption.className = "slot-resonance";
-      caption.textContent = "✦ 四魂共鸣 ✦";
-      ui.slots.append(caption);
+    const caption = document.createElement("span");
+    caption.className = "slot-resonance";
+    const count = game.learnedSouls.size;
+    const next = game.resonance === 0 ? "四象剑鸣 " + count + "/4"
+      : game.resonance === 1 ? "四象剑鸣 · 八荒剑意 " + count + "/8" : "八荒剑意 · 已激活";
+    caption.textContent = next;
+    ui.slots.append(caption);
+  }
+
+  function updateCampPick() {
+    const picked = game.campPick;
+    for (const button of ui.choices.children) {
+      const selected = button.dataset.soul === picked;
+      button.disabled = Boolean(picked);
+      button.classList.toggle("camp-picked", selected);
+      if (selected) button.querySelector(".blessing-level").textContent = K.soulCards[picked].slot ? "已习得" : "已领取";
     }
+    ui.depart.disabled = !picked;
+    ui.depart.textContent = !picked ? "请先择取 1 枚免费秘籍"
+      : (!game.endless && game.wave % 3 === 0) ? "踏上幕间岔路 →"
+      : "拔刀出阵 → 进入第 " + (game.wave + 1) + " 关";
+    updateForge();
   }
 
   function updateForge() {
@@ -423,7 +435,11 @@
       button.disabled = full || game.souls < cost;
     }
     ui.reroll.textContent = game.rerolls ? `换一批（免费 ${game.rerolls} 次）` : `换一批（${game.rerollPrice} 魂火）`;
-    ui.reroll.disabled = game.souls < game.rerollPrice;
+    ui.reroll.disabled = Boolean(game.campPick) || game.souls < game.rerollPrice;
+    ui.campTea.disabled = !game.campTeaAvailable || game.souls < K.campTeaCost;
+    ui.campTea.lastElementChild.textContent = game.teaBought ? "本关已饮"
+      : !game.campTeaAvailable ? "状态已满" : K.campTeaCost + " 魂火";
+    ui.campTea.title = "补满护盾。受伤时恢复 1 格生命，满血时获得 30 剑意。";
   }
 
   function updateQuest() {
@@ -454,6 +470,7 @@
     ui.overlay.hidden = false;
     ui.overlay.classList.toggle("weapon-select", mode === "home");
     ui.overlay.classList.toggle("interlude", mode === "interlude");
+    ui.overlay.classList.toggle("camp", mode === "blessing");
     ui.hud.hidden = true;
     ui.dash.hidden = true;
     ui.stick.hidden = true;
@@ -467,7 +484,7 @@
     ui.challengeBanner.hidden = true;
     ui.free.hidden = true;
     ui.overlay.classList.remove("locked-kit");
-    ui.reroll.hidden = mode !== "blessing";
+    ui.reroll.hidden = ui.depart.hidden = mode !== "blessing";
     ui.homeTools.hidden = mode !== "home";
     ui.collection.hidden = mode !== "dojo" && mode !== "codex";
     ui.sealGrid.hidden = mode !== "seals";
@@ -499,6 +516,7 @@
         const label = document.createElement("span");
         const level = document.createElement("span");
         const badge = document.createElement("i");
+        button.dataset.soul = decoration.id;
         button.classList.add("blessing-card", `slot-${decoration.slot || "supply"}`);
         meta.className = "blessing-meta";
         label.className = "blessing-category";
@@ -764,7 +782,7 @@
     }
 
     function drawSouls() {
-      return soulSlots.map(([slot, { name, icon }]) => `<h2 class="codex-slot">${icon} ${name}</h2><div class="collection-grid">
+      return soulCategories.map(([slot, { name, icon }]) => `<h2 class="codex-slot">${icon} ${name}</h2><div class="collection-grid">
         ${soulEntries.filter(([, card]) => card.slot === slot).map(([id, card]) => {
           const level = codex.souls[id];
           return `<article class="collection-card ${level ? "collected" : ""}">
@@ -839,11 +857,15 @@
       }
       return;
     }
+    if (event === "objectiveClear") {
+      announce(id, "", 1.25, "awakening");
+      return;
+    }
     if (event === "boss") {
       const { type } = game.boss;
       const { name } = K.enemies[type];
       announce(`${game.endless ? "无尽修罗" : game.stage.act} · ${name}！`,
-        game.endless ? "" : K.journey[game.wave].story, 1.65);
+        game.endless ? courtyardName() : courtyardName() + " · " + K.journey[game.wave].story, 1.65);
       ui.boss.classList.toggle("hime", type === "hime");
       ui.boss.classList.toggle("miniboss", type === "miniboss");
       ui.boss.classList.toggle("sword-saint", type === "sword_saint");
@@ -885,10 +907,11 @@
     if (event === "wave") {
       const chapter = K.journey[game.wave];
       const story = chapter && !chapter.boss ? chapter.story : "";
-      if (id) {
-        announce("✦ 四魂共鸣 ✦", "全伤害与剑意获取 +15%", 1.85, "awakening");
-        K.audio.play("awakening");
-      } else announce(`${waveLabel()} · ${game.stage.name}`, story, story ? 1.65 : 1.25);
+      const objective = game.waveMode === "seal_break" ? "斩碎 3 座妖灯咒柱 · 碎柱会召来援军"
+        : game.waveMode === "assassinate" ? "斩杀 " + game.objectiveTotal + " 名红印首领 · 同伴倒下会激起血怒"
+        : story || K.waveObjectives[game.waveMode];
+      const resonance = id ? " · " + game.resonanceBonus.name : "";
+      announce(waveLabel() + " · " + courtyardName(), (game.objectiveTotal ? K.waveObjectives[game.waveMode] + " · " : "") + objective + resonance, 1.65, id ? "awakening" : "");
       ui.boss.classList.remove("enraged", "miniboss", "hime", "sword-saint");
       showBattle();
     } else if (event === "blessing") {
@@ -904,24 +927,30 @@
     }
   }
 
+  function courtyardName() {
+    return game.stage.name + " · " + game.stage.layoutName;
+  }
+
   function showBlessings(offers) {
     const choices = offers.map(id => {
       const { title, icon, slot, tiers } = K.soulCards[id];
-      const equipped = game.bladeSlots[slot];
-      const current = slot ? game.level(id) : 0;
-      const replacing = equipped && !current;
-      const level = !slot ? "一次性" : current ? `Lv.${current} → ${current + 1}` : "Lv.1";
-      const detail = replacing ? `替换【${K.soulCards[equipped.id].title}】 · ${tiers[current]}` : tiers[current];
-      return [title, detail, () => game.bless(id), { badge: icon, slot, level }];
+      const current = game.soulLevel(id);
+      const level = !slot ? "补给" : current ? "Lv." + current + " → " + (current + 1) : "Lv.1";
+      return [title, tiers[current], () => {
+        if (game.bless(id) && mode === "blessing") {
+          updateSlots();
+          updateCampPick();
+          ui.panel.focus({ preventScroll: true });
+        }
+      }, { id, badge: icon, slot, level }];
     });
     if (mode === "heirloom") {
-      menu("道场传承", "家传铭魂", "选一枚 Lv.1 刀魂，镶嵌后开始第 1 关。", choices);
+      menu("道场传承", "家传铭魂", "习得一枚 Lv.1 刀魂后开始第 1 关。", choices);
       return;
     }
-    const unlocking = game.endless && game.wave === K.waves.length;
-    const interlude = !game.endless && game.wave % 3 === 0;
-    menu(unlocking ? "无尽修罗" : `${waveLabel()}守住了`, "佩刀镶魂",
-      unlocking ? `选一张牌进入无尽第 ${game.wave + 1} 关` : interlude ? "选定刀魂后前往幕间岔路" : "选一张牌进入下一关", choices);
+    menu(waveLabel() + " · " + courtyardName(), "战后整备营", "免费秘籍三选一", choices);
+    updateCampPick();
+    ui.panel.focus({ preventScroll: true });
   }
 
   function showInterlude() {
@@ -931,9 +960,9 @@
     const shieldCost = bonus.waiveShield ? "道场免除扣盾代价。" : "下一关开局扣 1 格盾。";
     const teaGift = bonus.tea ? `道场附赠 ${bonus.tea} 魂火。` : "";
     const choices = [
-      ["🔥 血战妖坛", `立得 ${55 + bonus.altar} 魂火。下一关剑意获取 +25%，第 2 阵多两名金角精英。`, () => game.takeRoute(true)],
+      ["🔥 血战妖坛", `立得 ${55 + bonus.altar} 魂火。下一关剑意获取 +25%，增派两名金角精英。`, () => game.takeRoute(true)],
       game.wave === 6
-        ? ["⚔ 古锻刀炉", `随机升阶一枚已镶刀魂。无可升阶时得 40 魂火并补满盾。${forgeGift}${shieldCost}`, () => game.takeRoute(false)]
+        ? ["⚔ 古锻刀炉", `随机升阶一枚已学刀魂。无可升阶时得 40 魂火并补满盾。${forgeGift}${shieldCost}`, () => game.takeRoute(false)]
         : ["🍵 隐世茶屋", `恢复 1 格生命，补满护盾，再得 ${1 + bonus.reroll} 次免费刀魂刷新。${teaGift}`, () => game.takeRoute(false)]
     ];
     menu(`${game.stage.act} · ${game.stage.name}`, "幕间岔路", "选定一条路，踏入下一幕", choices);
@@ -941,7 +970,19 @@
 
   ui.reroll.addEventListener("click", () => {
     K.audio.unlock();
+    const scroll = ui.panel.scrollTop;
     showBlessings(game.reroll());
+    ui.panel.scrollTop = scroll;
+    ui.reroll.focus({ preventScroll: true });
+  });
+  ui.campTea.addEventListener("click", () => {
+    K.audio.unlock();
+    game.drinkCampTea();
+    updateForge();
+  });
+  ui.depart.addEventListener("click", () => {
+    K.audio.unlock();
+    game.leaveCamp();
   });
 
   function result() {
@@ -1114,12 +1155,11 @@
     }
 
     line(62, 341, 898, vermilion);
-    text(game.resonance ? "佩刀四槽 · 四魂共鸣" : "佩刀四槽", 62, 370, 22, gold, 300, 700);
-    for (const [i, [id, slot]] of soulSlots.entries()) {
-      const soul = game.bladeSlots[id];
-      const x = 62 + i * 213;
-      text(slot.name, x, 401, 15, "#db967d", 48);
-      text(soul ? `${K.soulCards[soul.id].title} Lv.${soul.level}` : "空槽", x + 48, 401, 17, ivory, 154);
+    text(game.resonance ? "已学秘籍 · " + game.resonanceBonus.name : "已学秘籍", 62, 366, 20, gold, 300, 700);
+    for (const [i, { id, level }] of game.soulSummary().entries()) {
+      const x = 62 + i % 6 * 141;
+      const y = 391 + Math.floor(i / 6) * 23;
+      text(K.soulCards[id].title + " Lv." + level, x, y, 16, ivory, 135);
     }
     text("魂火锻体", 62, 442, 19, gold, 240, 700);
     for (const [i, [id, rule]] of Object.entries(K.forges).entries()) {
@@ -1226,18 +1266,15 @@
       slotWave = game.wave;
       ui.blessings.replaceChildren();
       ui.blessings.classList.toggle("resonant", game.resonance);
-      for (const [id, slot] of soulSlots) {
-        const equipped = game.bladeSlots[id];
+      for (const { id, level } of game.soulSummary()) {
+        const soul = K.soulCards[id];
         const badge = document.createElement("span");
-        const soul = equipped && K.soulCards[equipped.id];
-        badge.className = `slot-${id}`;
-        badge.textContent = soul ? soul.icon : slot.short;
-        badge.title = soul ? `${slot.name} · ${soul.title} Lv.${equipped.level}` : `${slot.name} · 空槽`;
-        if (soul) {
-          const count = document.createElement("small");
-          count.textContent = equipped.level;
-          badge.append(count);
-        }
+        badge.className = "slot-" + soul.slot;
+        badge.textContent = soul.icon;
+        badge.title = soul.title + " Lv." + level;
+        const count = document.createElement("small");
+        count.textContent = level;
+        badge.append(count);
         badge.setAttribute("role", "img");
         badge.setAttribute("aria-label", badge.title);
         ui.blessings.append(badge);
@@ -1249,9 +1286,16 @@
     }
     ui.dashMask.style.setProperty("--cooldown", `${p.recharge / game.dashCooldown * 100}%`);
     const remaining = game.enemies.length + game.spawns.length;
-    const wave = `${waveLabel()} · ${game.stage.name} · ${game.round}/${game.rounds.length} 阵 · 妖魔 ${remaining}`;
+    const modeLabel = K.waveObjectives[game.waveMode];
+    const progress = game.waveMode === "seal_break" || game.waveMode === "assassinate"
+      ? " · " + (game.waveMode === "seal_break" ? "咒柱 " : "目标 ") + game.objectivesLeft + "/" + game.objectiveTotal
+      : " · 第 " + game.round + "/" + game.rounds.length + " 阵 · 妖魔 " + remaining;
+    const place = waveLabel() + " · " + courtyardName();
+    const status = modeLabel + progress;
+    const wave = place + status;
     if (waveKey !== wave) {
-      ui.wave.textContent = wave;
+      ui.wavePlace.textContent = place;
+      ui.waveMode.textContent = status;
       waveKey = wave;
     }
     ui.boss.hidden = !game.boss || game.boss.hp <= 0;

@@ -26,10 +26,10 @@
         <div id="intent" role="progressbar" aria-label="剑意" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
           <strong id="intent-rank">凡</strong><span id="intent-track"><i id="intent-fill"></i></span>
         </div>
-        <div id="blessings-bar" role="group" aria-label="佩刀四槽"></div>
+        <div id="blessings-bar" role="group" aria-label="已学秘籍与剑道共鸣" aria-live="polite"></div>
         <div id="soul-hud"></div>
       </div>
-      <div id="wave"></div>
+      <div id="wave"><span id="wave-place"></span><small id="wave-mode"></small></div>
       <div id="boss" hidden><span></span><div><i id="boss-fill"></i></div></div>
     </section>
     <div id="utilities">
@@ -43,7 +43,7 @@
     </button>
     <div id="announcement" role="status" hidden></div>
     <section id="overlay" aria-label="游戏菜单">
-      <div id="panel">
+      <div id="panel" tabindex="-1">
         <div id="challenge-banner" hidden>
           <p id="challenge-status" role="status"></p>
           <button id="btn-free" type="button" class="lacquer-button" hidden>自由选局</button>
@@ -62,12 +62,14 @@
           <p id="hero-detail" aria-live="polite"></p>
         </div>
         <div id="seal-grid" hidden></div>
-        <div id="slot-strip" role="group" aria-label="佩刀四槽" hidden></div>
+        <div id="slot-strip" role="group" aria-label="已学秘籍与剑道共鸣" aria-live="polite" hidden></div>
         <div id="choices"></div>
-        <div id="forge-bar" role="group" aria-label="魂火锻体" hidden>
-          <div id="forge-souls"><strong>魂火锻体</strong><span id="forge-balance" aria-live="polite"></span></div>
+        <button type="button" id="btn-reroll" hidden>换一批</button>
+        <div id="forge-bar" role="group" aria-label="魂火整备" hidden>
+          <div id="forge-souls"><strong>魂火整备</strong><span id="forge-balance" aria-live="polite"></span></div>
+          <button type="button" id="camp-tea"><span>🍵 灵茶疗伤</span><small>35 魂火</small></button>
         </div>
-        <button type="button" id="btn-reroll" hidden>换一批（免费 1 次）</button>
+        <button type="button" id="camp-depart" disabled hidden>请先择取 1 枚免费秘籍</button>
         <section id="collection-panel" hidden></section>
         <p id="records"></p>
         <p id="main-quest" hidden></p>

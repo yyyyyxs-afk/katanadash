@@ -158,6 +158,7 @@ button:focus-visible { outline: 2px solid #ffd7a5; outline-offset: 3px; }
 }
 @media (hover: hover) { #blessings-bar > span { pointer-events: auto; } }
 #wave {
+  text-align: center;
   top: calc(var(--safe-top) + 4%);
   left: var(--safe-left);
   right: var(--safe-right);
@@ -942,3 +943,60 @@ h1 {
   .choice, #btn-dash { transition: none; }
   #seal-toast, .journey-node.current::before { animation: none; }
 }
+
+#overlay.camp { grid-template-rows: minmax(0, 1fr); }
+.camp #panel { max-height: 100%; overscroll-behavior: contain; }
+.camp #slot-strip {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  width: 100%;
+}
+.camp .slot-cell { display: inline-block; padding: .24em .46em; }
+.camp .slot-resonance { flex-basis: 100%; }
+.camp #btn-reroll, .camp #forge-bar button, #camp-depart { min-height: 40px; }
+.camp #forge-bar { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.camp #forge-souls {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.camp #forge-balance {
+  padding: .32em .65em;
+  background: #603128;
+  border: 1px solid #b8784d;
+  border-radius: 1em;
+}
+.camp .blessing-card:disabled { opacity: .43; cursor: default; }
+.camp .blessing-card.camp-picked {
+  opacity: 1;
+  border-color: #ffca67;
+  box-shadow: inset 0 0 0 1px #ffca67, inset 0 0 22px #de9b4133;
+}
+.camp .camp-picked .blessing-level { color: #ffe4a1; background: #673024; }
+#camp-depart {
+  display: block;
+  width: min(100%, 340px);
+  margin: 10px auto 2px;
+  padding: .45em .9em;
+  color: #ffe4a4;
+  font-weight: 700;
+  border: 1px solid #e2a85f;
+  background: linear-gradient(145deg, #a3412f, #602132);
+}
+#camp-depart:disabled { color: #c9ac91; border-color: #725448; background: #2a1d25; cursor: default; }
+@media (max-width: 500px) {
+  .camp #forge-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .camp #camp-tea { grid-column: 1 / -1; }
+}
+
+#wave > small {
+  display: block;
+  color: #f2d8b5;
+  font: 600 .88em/1.3 system-ui, sans-serif;
+}
+@media (orientation: landscape) {
+  #boss { margin-top: 1.1em; }
+}
+#blessings-bar { flex-wrap: wrap; max-width: min(300px, 38vw); }

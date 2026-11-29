@@ -139,6 +139,17 @@ window.Katana = window.Katana || {};
       tone(t + .028, 2520, 1490, .08, .09, "triangle");
       tone(t + .06, 1260, 640, .12, .06, "square");
     },
+    reprisal(t) {
+      tone(t, 92, 52, .38, .21, "triangle");
+      tone(t + .09, 181, 99, .33, .13, "triangle");
+    },
+    spike_trap(t) { brush(t, 2600, .13, .19); tone(t, 420, 155, .13, .11, "square"); },
+    curse_burst(t) { brush(t, 1100, .32, .32); tone(t + .03, 310, 77, .42, .2, "triangle"); },
+    totem_break(t) {
+      brush(t, 4200, .2, .27);
+      tone(t, 330, 72, .28, .24, "triangle");
+      tone(t + .025, 2170, 640, .16, .12, "triangle");
+    },
     blast(t) { brush(t, 630, .42, .48); tone(t, 110, 27, .43, .32); },
     thunder(t) { brush(t, 2200, .33, .32); tone(t, 135, 32, .46, .34, "triangle"); },
     boss_intro(t) {
