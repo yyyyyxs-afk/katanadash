@@ -22,6 +22,11 @@
     ground: ["#080f1a", "#172a3b", "#273f52", "#203547", "#b8e2ff26"],
     border: ["#1b3047", "#4f7795", "#92bdd2", "#cceafa"], pattern: "#a8d9f568",
     screen: ["#456281", "#779db7", "#e3f5ff", "#91bcda", "#53758f", "#e0f5ffdc"]
+  }, {
+    name: "红月彼岸", act: "第五幕", boss: "crimson_moon", mechanism: "moon_mirror", particles: "eclipse",
+    ground: ["#0c0814", "#140e20", "#24172f", "#1a1125", "#d8a3f017"],
+    border: ["#2b142b", "#81364b", "#bd765c", "#e7aa71"], pattern: "#c74a674f",
+    screen: ["#432332", "#612934", "#d78d55", "#792f44", "#592235", "#ffbe8199"]
   }];
   const rect = (x, y, w, h) => ({ x, y, w, h });
   const corners = (w, h) => [-halfW, halfW - w].flatMap(x =>
@@ -71,15 +76,30 @@
   const normalLayouts = ["cross", "ring", "twin_bridge", "gallery", "stepped"];
   let stage;
 
-  function setStage(wave) {
-    const act = Math.floor((wave - 1) / 3) % 4;
-    const layoutKey = K.waveMode(wave) === "boss" ? "octagon"
-      : normalLayouts[(wave - 1 - Math.floor(wave / 3)) % normalLayouts.length];
-    const layout = layouts[layoutKey];
+  const starAltar = { ...layouts.octagon, layoutName: "妖月星坛",
+    screens: [rect(-418, -184, 84, 29), rect(334, 155, 84, 29),
+      rect(-438, 138, 28, 64), rect(410, -202, 28, 64)],
+    mechanismSlots: [[-300, 32], [300, -32]]
+  };
+
+  function layoutFor(wave, alternative = 0) {
+    if (K.waveMode(wave) === "boss") return "octagon";
+    return normalLayouts[(wave - 1 - Math.floor(wave / 3) + alternative) % normalLayouts.length];
+  }
+
+  function preview(wave, layoutKey = layoutFor(wave)) {
+    const act = K.stageIndex(wave);
+    const layout = act === 4 && layoutKey === "octagon" ? starAltar : layouts[layoutKey];
+    return { ...layout, name: stages[act].name };
+  }
+
+  function setStage(wave, layoutKey = layoutFor(wave)) {
+    const act = K.stageIndex(wave);
+    const layout = preview(wave, layoutKey);
     const { walls = [], waters = [], playerSpawn = [0, 0] } = layout;
     const solids = [...layout.screens, ...walls];
     stage = { ...stages[act], ...layout, layoutKey, walls, waters, solids,
-      terrain: [...solids, ...waters], playerSpawn, waterColor: ["#442e4a", "#184354", "#53263b", "#32617b"][act] };
+      terrain: [...solids, ...waters], playerSpawn, waterColor: ["#442e4a", "#184354", "#53263b", "#32617b", "#412343"][act] };
     const reserved = [playerSpawn, ...layout.mechanismSlots, ...layout.totemSlots, ...layout.spawnAnchors];
     if (layout.bossSpawn) reserved.push(layout.bossSpawn);
     const slots = [];
@@ -341,9 +361,9 @@
     const offset = wave - 1;
     for (let i = 0; i < 2; i++) objects.push(prop("barrel", barrelSlots[(offset + i * 2) % 6], 15));
     objects.push(prop("cart", cartSlots[offset % 6], 20));
-    if (wave === K.waves.length) objects.push(prop("cart", cartSlots[(offset + 3) % 6], 20));
+    if (wave === 12 || wave === K.waves.length) objects.push(prop("cart", cartSlots[(offset + 3) % 6], 20));
     for (const point of stage.mechanismSlots) objects.push(prop(stage.mechanism, point, 17, true));
-    const spikes = wave % 3 === 0 ? 3 : 2;
+    const spikes = K.waveMode(wave) === "boss" ? 3 : 2;
     const lanterns = wave === 1 ? 1 : 2;
     for (let i = 0; i < spikes; i++) {
       const spike = prop("spike_trap", stage.trapSlots[i], 34);
@@ -416,6 +436,31 @@
       ctx.arc(0, 0, 166, 0, Math.PI * 2);
       ctx.fill();
     }
+    if (particles === "eclipse") {
+      const halo = ctx.createRadialGradient(0, 0, 76, 0, 0, 226);
+      halo.addColorStop(0, "#140815aa");
+      halo.addColorStop(.42, "#a325477d");
+      halo.addColorStop(1, "#ab264400");
+      ctx.fillStyle = halo;
+      ctx.fillRect(-226, -226, 452, 452);
+      ctx.strokeStyle = "#e47a627a";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, 178, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.save();
+      for (let i = 0; i < 8; i++) {
+        ctx.rotate(Math.PI / 4);
+        ctx.beginPath();
+        ctx.moveTo(178, 0);
+        ctx.lineTo(199, -10);
+        ctx.lineTo(216, 0);
+        ctx.lineTo(199, 10);
+        ctx.closePath();
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
     ctx.strokeStyle = pattern;
     ctx.lineWidth = 2;
     for (const r of [92, 154, 166]) {
@@ -484,11 +529,11 @@
       }
       return;
     }
-    if (particles === "embers") {
+    if (particles === "embers" || particles === "eclipse") {
       for (let i = 0; i < 52; i++) {
         const x = (i * 179 + time * 13) % 1430 - 715 + Math.sin(time + i) * 14;
         const y = 453 - (i * 137 + time * (24 + i % 13)) % 906;
-        ctx.fillStyle = i % 4 ? "#ef5a4488" : "#ffc478cc";
+        ctx.fillStyle = i % 4 ? (particles === "eclipse" ? "#ff537eb0" : "#ef5a4488") : "#ffc478cc";
         ctx.fillRect(x, y, 1 + i % 3, 1 + i % 2);
       }
       return;
@@ -571,6 +616,19 @@
           ctx.fillRect(-7, -8, 11, 3);
           ctx.fillStyle = "#ffc17b80";
           ctx.fillRect(12, -7 - Math.sin(time * 2 + i) * 5, 2, 2);
+        }
+      } else if (particles === "eclipse") {
+        ctx.strokeStyle = "#a84f694f";
+        ctx.beginPath();
+        ctx.moveTo(-21, 8);
+        ctx.lineTo(-6, -2);
+        ctx.lineTo(4, 1);
+        ctx.lineTo(19, -11);
+        ctx.stroke();
+        if (i % 4 === 0) {
+          const lift = Math.sin(time * 2 + i) * 4;
+          ctx.fillStyle = "#da9b6270";
+          ctx.fillRect(10, -16 - lift, 3, 2);
         }
       } else if (i % 5 === 0) stoneLantern(ctx, true);
       else {
@@ -800,6 +858,18 @@
         }
         ctx.stroke();
         ctx.restore();
+      } else if (stage.particles === "eclipse") {
+        ctx.strokeStyle = "#ed9c65";
+        for (const x of [s.x + 6, s.x + s.w - 12]) {
+          ctx.fillStyle = "#963952";
+          ctx.fillRect(x, s.y - 17, 8, 21);
+          ctx.beginPath();
+          ctx.moveTo(x, s.y - 17);
+          ctx.lineTo(x + 4, s.y - 22);
+          ctx.lineTo(x + 8, s.y - 17);
+          ctx.lineTo(x + 4, s.y - 9);
+          ctx.stroke();
+        }
       } else if (stage.particles === "embers") {
         ctx.beginPath();
         for (let x = s.x + 22; x < s.x + s.w - 10; x += 22) {
@@ -826,6 +896,18 @@
       ctx.fill();
       if (p.type === "spike_trap" || p.type === "curse_lantern" || p.type === "cursed_urn") {
         drawHazard(ctx, p, time);
+      } else if (p.type === "moon_mirror") {
+        ctx.fillStyle = "#563347";
+        ctx.fillRect(-6, 2, 12, 12);
+        ctx.beginPath();
+        ctx.ellipse(0, -7, 15, 18, -.18, 0, Math.PI * 2);
+        ctx.fillStyle = p.cooldown ? "#412737" : "#ffd798";
+        ctx.fill();
+        ctx.strokeStyle = "#bd7654";
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.fillStyle = p.cooldown ? "#6b4557" : "#fff5d2";
+        ctx.fillRect(-5, -18, 3, 14);
       } else if (p.type === "barrel") {
         ctx.fillStyle = "#a44137";
         ctx.fillRect(-12, -12, 24, 23);
@@ -946,5 +1028,5 @@
     }
   }
 
-  K.arena = { halfW, halfH, setStage, trace, groundPoint, fissureReach, clipOpen, circleClear, bodyTrace, rushLimit, dashDistance, sweep, move, route, props, reinforce, floor, terrainArt, cover, objects };
+  K.arena = { halfW, halfH, layoutFor, preview, setStage, trace, groundPoint, fissureReach, clipOpen, circleClear, bodyTrace, rushLimit, dashDistance, sweep, move, route, props, reinforce, floor, terrainArt, cover, objects };
 })();

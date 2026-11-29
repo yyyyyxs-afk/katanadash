@@ -12,7 +12,8 @@ window.Katana = window.Katana || {};
     { scale: [220, 246.94, 261.63, 329.63, 349.23], phrase: [0, -1, 2, 3, 4, -1, 3, 2, 1, -1, 2, 4, 3, 2, 1, 0], step: .235 },
     { scale: [261.63, 277.18, 349.23, 392, 415.30], phrase: [4, 2, -1, 1, 0, 1, 3, -1, 4, 3, 2, -1, 1, 0, 2, 1], step: .177 },
     { scale: [130.81, 155.56, 174.61, 196, 233.08], phrase: [0, -1, 0, 3, 1, -1, 0, -1, 2, 3, 4, -1, 3, 1, 0, -1], step: .216 },
-    { scale: [293.66, 329.63, 369.99, 440, 493.88], phrase: [4, -1, 2, 0, -1, 1, 2, -1, 3, 4, -1, 2, 1, -1, 0, -1], step: .255 }
+    { scale: [293.66, 329.63, 369.99, 440, 493.88], phrase: [4, -1, 2, 0, -1, 1, 2, -1, 3, 4, -1, 2, 1, -1, 0, -1], step: .255 },
+    { scale: [146.83, 174.61, 196, 220, 261.63], phrase: [0, 2, 4, 3, 2, -1, 1, 2, 4, 3, 4, 2, 1, 0, 2, -1], step: .186 }
   ];
 
   function tone(at, frequency, end, length, volume, type = "sine") {
@@ -222,6 +223,14 @@ window.Katana = window.Katana || {};
       brush(t, 520, .5, .4);
       brush(t + .045, 4100, .26, .22);
       tone(t, 123, 32, .37, .28, "triangle");
+    },
+    moon_mirror(t) {
+      [880, 1318.51, 1760].forEach((note, i) => tone(t + i * .06, note, note * .99, .4, .09, "triangle"));
+    },
+    eclipse_roar(t) {
+      brush(t, 440, .55, .36);
+      tone(t, 118, 36, .64, .25, "triangle");
+      tone(t + .08, 174.61, 55, .48, .12);
     },
     hurt(t) { tone(t, 190, 57, .23, .2, "triangle"); },
     wave(t) { scores[stage].scale.slice(0, 4).forEach((note, i) => tone(t + i * .08, note * 2, note * 2, .23, .1, "triangle")); }

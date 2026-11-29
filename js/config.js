@@ -87,14 +87,14 @@ window.Katana = window.Katana || {};
     };
   };
   K.seals = {
-    first_clear: { stamp: "破阵", title: "初破妖阵", desc: "任意难度通关第 12 关白银剑圣" },
-    shura_clear: { stamp: "修罗", title: "修罗问道", desc: "修罗难度通关第 12 关白银剑圣" },
+    first_clear: { stamp: "破阵", title: "初破妖阵", desc: "任意难度通关第 13 关妖月神影" },
+    shura_clear: { stamp: "修罗", title: "修罗问道", desc: "修罗难度通关第 13 关妖月神影" },
     parry_master: { stamp: "见切", title: "见切宗师", desc: "单局累计弹反达到 20 次" },
     parry_chain4: { stamp: "连鸣", title: "疾刃连鸣", desc: "触发 4 连弹反" },
     true_iai_slay: { stamp: "一闪", title: "绝影一闪", desc: "单次终极奥义斩杀 4 名及以上妖魔" },
-    unscathed_boss: { stamp: "无伤", title: "明镜止水", desc: "在第 3 / 6 / 9 / 12 关整关零受伤过关" },
-    endless_12: { stamp: "轮回", title: "无尽轮回", desc: "在无尽修罗突破第 15 关" },
-    all_weapons: { stamp: "百兵", title: "百兵皆通", desc: "使用至少 5 把不同主武器击败白银剑圣" }
+    unscathed_boss: { stamp: "无伤", title: "明镜止水", desc: "在第 3 / 6 / 9 / 12 / 13 关整关零受伤过关" },
+    endless_12: { stamp: "轮回", title: "无尽轮回", desc: "在无尽修罗突破第 16 关" },
+    all_weapons: { stamp: "百兵", title: "百兵皆通", desc: "使用至少 5 把不同主武器击败妖月神影" }
   };
   K.weapons = {
     kunai: { name: "苦无", tag: "速射 · 灵动", info: "10 发 · 高速精准投射", clip: 10, interval: .145, swing: .12, speed: 760, damage: 17, radius: 3, range: 510, color: "#c5f5ed" },
@@ -129,23 +129,26 @@ window.Katana = window.Katana || {};
     hime: { hp: 1350, speed: 120, r: 21, color: "#e56d97", name: "花伞鬼姬" },
     miniboss: { hp: 2150, speed: 148, r: 23, color: "#7f5bd4", name: "雷切影将" },
     boss: { hp: 3650, speed: 95, r: 31, color: "#e34f45", name: "赤鬼大将" },
-    sword_saint: { hp: 5100, speed: 112, r: 27, color: "#d9f1ff", name: "白银剑圣" }
+    sword_saint: { hp: 5100, speed: 112, r: 27, color: "#d9f1ff", name: "白银剑圣" },
+    crimson_moon: { hp: 6200, speed: 118, r: 29, color: "#ff4b72", name: "妖月神影" }
   };
   K.bossPhases = {
     hime: { name: "落樱鬼舞", speed: 1.22, guard: "paper_doll", color: "#ff95bb" },
     miniboss: { name: "雷狱绝阵", speed: 1.22, guard: "thunder_drum", color: "#c59aff" },
     boss: { name: "血月鬼神", speed: 1.25, guard: "musketeer", color: "#ff6554" },
-    sword_saint: { name: "剑圣极意", speed: 1.28, guard: "snow_fox", color: "#c2edff", final: "极寒终式" }
+    sword_saint: { name: "剑圣极意", speed: 1.28, guard: "snow_fox", color: "#c2edff", final: "极寒终式" },
+    crimson_moon: { name: "红月降世", speed: 1.25, color: "#ff4670", final: "月蚀绝灭" }
   };
   K.bossIntros = {
     hime: { title: "花伞鬼姬", sub: "第一幕 · 暮樱庭守幕妖姬", seal: "参上", accent: "#ff7aa2" },
     miniboss: { title: "雷切影将", sub: "第二幕 · 雷雨院御雷鬼将", seal: "降临", accent: "#6fe3ff" },
     boss: { title: "赤鬼大将", sub: "第三幕 · 赤月阵血月霸主", seal: "破阵", accent: "#ff5a4f" },
-    sword_saint: { title: "白银剑圣", sub: "第四幕 · 雪夜天守终幕剑豪", seal: "拔刀", accent: "#c8eeff" }
+    sword_saint: { title: "白银剑圣", sub: "第四幕 · 雪夜天守守幕剑豪", seal: "拔刀", accent: "#c8eeff" },
+    crimson_moon: { title: "妖月神影", sub: "终章 · 红月彼岸百鬼之源", seal: "终末", accent: "#ff3d68" }
   };
   K.codexOrder = [
     "ronin", "archer", "oni_bomb", "shield_oni", "paper_doll", "hime",
-    "mage", "shadow_ninja", "thunder_drum", "miniboss", "musketeer", "boss", "snow_fox", "sword_saint"
+    "mage", "shadow_ninja", "thunder_drum", "miniboss", "musketeer", "boss", "snow_fox", "sword_saint", "crimson_moon"
   ];
   K.codexTips = {
     ronin: { name: "妖刀浪人", court: "暮樱庭", tip: "看见挥刀蓄势就侧移，待刀落后反击。" },
@@ -161,7 +164,8 @@ window.Katana = window.Katana || {};
     musketeer: { court: "赤月阵", tip: "红线急闪时一闪，可打出 1.75× 伤害的完美狙反。" },
     boss: { court: "赤月阵", tip: "横移避开冲撞和赤焰波。血月鬼神时留一闪应对铁炮狙击。" },
     snow_fox: { court: "雪夜天守", tip: "触发暖炉，融掉周围的霜冻冰阵。" },
-    sword_saint: { court: "雪夜天守", tip: "躲过五段连闪，借暖炉融霜。极寒终式时留一闪应对寒霜剑轮。" }
+    sword_saint: { court: "雪夜天守", tip: "躲过五段连闪，借暖炉融霜。极寒终式时留一闪应对寒霜剑轮。" },
+    crimson_moon: { court: "红月彼岸", tip: "用破月铜镜反转血月刃雨。红线急闪时以一闪打出完美狙反。" }
   };
   K.dojoPerks = {
     opening_souls: { name: "薪火初燃", icon: "🔥", costs: [18, 36, 60], bonus: [0, 12, 24, 36],
@@ -240,12 +244,15 @@ window.Katana = window.Katana || {};
       { ronin: 4, oni_bomb: 3, paper_doll: 2, thunder_drum: 2, musketeer: 2, snow_fox: 3, shield_oni: 3, shadow_ninja: 3, elite: 2 },
       { ronin: 4, mage: 2, oni_bomb: 2, paper_doll: 2, thunder_drum: 2, musketeer: 2, snow_fox: 3, shield_oni: 3, shadow_ninja: 3, elite: 2 },
       { ronin: 2, paper_doll: 1, thunder_drum: 1, musketeer: 1, snow_fox: 2, shield_oni: 1, sword_saint: 1 }
-    ]
+    ],
+    [{ crimson_moon: 1 }]
   ];
   const campaignModes = ["skirmish", "seal_break", "boss", "assassinate", "seal_break", "boss",
-    "skirmish", "assassinate", "boss", "seal_break", "assassinate", "boss"];
-  const endlessModes = ["boss", "assassinate", "seal_break"];
-  K.waveMode = wave => campaignModes[wave - 1] ?? endlessModes[wave % 3];
+    "skirmish", "assassinate", "boss", "seal_break", "assassinate", "boss", "boss"];
+  const endlessModes = ["assassinate", "seal_break", "boss"];
+  K.waveMode = wave => campaignModes[wave - 1] ?? endlessModes[(wave - 14) % 3];
+  K.stageIndex = wave => wave <= K.waves.length ? Math.floor((wave - 1) / 3) : Math.floor((wave - 14) / 3) % 5;
+  K.routeWaves = [1, 3, 4, 6, 7, 9, 10];
   K.waveObjectives = {
     skirmish: "⚔️ 斩妖阵", boss: "👹 守幕决战",
     seal_break: "🕯️ 破印战", assassinate: "🎯 斩首令"
@@ -264,7 +271,51 @@ window.Katana = window.Katana || {};
     7: { story: "雷阵已破，孤身直入赤月阵" },
     9: { story: "赤月当空，赤鬼大将拦路", boss: "boss", mark: "👹", short: "赤鬼" },
     10: { story: "斩落赤鬼，循雪踏入天守" },
-    12: { story: "冰月照庭，白银剑圣出鞘", boss: "sword_saint", mark: "❄️", short: "剑圣" }
+    12: { story: "冰月照庭，白银剑圣出鞘", boss: "sword_saint", mark: "❄️", short: "剑圣" },
+    13: { story: "剑开红月，彼岸星坛现形", boss: "crimson_moon", mark: "🌑", short: "妖月" }
+  };
+  K.heroStories = {
+    ronin_hero: { opening: "一介流浪之身，也要让这条归乡路照见天明。",
+      ending: ["红月碎时，荒道上响起了久违的晨钟。", "浪人收刀，和第一批归乡的人一道过桥。"] },
+    kunoichi: { opening: "今夜我潜入百鬼深处，替那些失踪的人寻一条回家的路。",
+      ending: ["她在彼岸找回失踪者的名册，一页页交还给灯下等候的人。", "最后一户门前亮起灯时，屋脊上只余一缕轻风。"] },
+    oni_samurai: { opening: "世人唤我为鬼，今夜便由我守住他们的城门。",
+      ending: ["红月陨落，赤甲武士背着伤者走出天守。", "城门前，孩子们第一次喊出了他的名字。"] },
+    blind_master: { opening: "我听见红月之下万物失声，便以一刀为它们开口。",
+      ending: ["妖月沉落时，他听见冰下的流水重新起了声。", "剑杖轻叩归途，他在天明前听完了第一阵鸟鸣。"] },
+    onmyoji: { opening: "我携一卷百鬼名录来此，愿迷途之魂今夜各归其所。",
+      ending: ["阴阳师在星坛写尽了亡魂的名字，符火随黎明一同升起。", "最后一页留给生者，题作「人间无恙」。"] }
+  };
+  K.bossDialogues = {
+    hime: { pre: "既入我的花雨，何不留下一世作花泥？", post: "伞骨已折……替我看看，雨停之后的天空吧。" },
+    miniboss: { pre: "此庭千道雷光，每一道都认得你的脚步。", post: "雷声歇了，赤月阵里那面战鼓还在催兵。" },
+    boss: { pre: "来，让我看看你手里的刀能斩到第几轮月升！", post: "天守的剑圣还在守门……他在那里等了百年。" },
+    sword_saint: { pre: "若过不了吾这一剑，便回身，莫叩天守之后的门。", post: "吾以寒霜镇守天守，实为封锁其后之红月……既破吾剑，便代吾斩断彼岸之核！" },
+    crimson_moon: { pre: "百鬼皆是吾影。红月未落，你以何刃斩吾？", post: "原来彼岸的尽头……也有天明。" }
+  };
+  K.cursedPacts = {
+    blood_oath: { name: "妖刀 · 修罗血刃", detail: "全伤害 +26%，护盾自然恢复延迟 +1.8 秒。" },
+    lone_edge: { name: "妖刀 · 孤影绝锋", detail: "一闪伤害 +45%，冷却 −12%，护盾上限 −1（至少保留 1）。" },
+    crimson_thirst: { name: "妖刀 · 狂月嗜斩", detail: "弹反额外 +12 剑意，移速 +10%，敌方弹幕速度 +15%。" },
+    frost_mirror: { name: "妖刀 · 寒镜心法", detail: "近战斩距与弹反半径 +12%，每关进场少 1 盾（最低 0）。" }
+  };
+  K.storyEvents = {
+    smith: { name: "落难名匠", story: "断桥边，名匠举着裂了口的锤子问你，可有什么值得再锻一次？",
+      choices: [["请名匠重锻", "花 35 魂火，随机升阶一枚已学未满级秘籍。"], ["借石磨刀", "本局全伤害 +8%。"]] },
+    jizo: { name: "染血地藏", story: "石像脚下的血逆着坡流，渗进一把只剩刀柄的古刀。",
+      pact: "blood_oath", choices: [["握住刀柄"], ["诚心祭拜", "补满护盾，获得 25 剑意。"]] },
+    fox: { name: "妖狐赌局", story: "白狐叼着两枚骨骰，其中一枚里传来指甲抓挠的声音。",
+      choices: [["与狐掷骰", "各半机会。赢得 75 魂火和一次随机升阶，或立得 45 魂火并迎战双妖狐精英。"], ["谢绝赌局", "收下 20 魂火。"]] },
+    grave: { name: "无名剑冢", story: "荒坟上立着一把无铭旧剑，碑文只剩「孤身」二字。",
+      pact: "lone_edge", choices: [["拔出旧剑"], ["凭吊残碑", "获 1 次免费刷新和 30 剑意。"]] },
+    tea: { name: "残灯茶寮", story: "纸门内茶汤尚热，守灯人请你在茶碗与灵符之间选一样。",
+      choices: [["饮一盏茶", "回复 1 格生命并补满护盾。"], ["取破月灵符", "抵挡本局下一次生命伤害，对致命伤同样有效。"]] },
+    spirit: { name: "断刃武士魂", story: "残魂在断刃旁练习最后一招，听到脚步，他向你行了一礼。",
+      choices: [["接受试炼", "立得 40 魂火并随机升阶一本秘籍，本关增援一名金角精英。"], ["超度残魂", "得 25 魂火，剑意补满。"]] },
+    altar: { name: "赤月祭坛", story: "倒扣的酒盏自行盛满红露，石坛下有什么正随着月相呼吸。",
+      pact: "crimson_thirst", choices: [["饮下妖月露"], ["斩碎祭坛", "得 35 魂火与 20 剑意。"]] },
+    stele: { name: "雪夜古碑", story: "大雪遮住碑文，惟有一行刀诀在碑火中迟迟不化。",
+      pact: "frost_mirror", choices: [["拓下刀诀"], ["借碑火取暖", "回复 1 格生命并得 15 魂火。"]] }
   };
   K.eliteAffixes = {
     swift: { label: "迅", color: "#71e7dd" },

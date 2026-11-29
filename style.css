@@ -1020,3 +1020,120 @@ h1 {
   #boss { margin-top: 1.1em; }
 }
 #blessings-bar { flex-wrap: wrap; max-width: min(300px, 38vw); }
+
+#story-dialogue {
+  position: absolute;
+  z-index: 1;
+  top: max(16%, calc(var(--safe-top) + 76px));
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: .5em 1em;
+  width: max-content;
+  max-width: min(74%, 620px);
+  padding: 6px 14px;
+  border: 1px solid #ae7d5e;
+  border-inline-width: 3px;
+  color: #fce2c4;
+  background: linear-gradient(105deg, #512830f5, #251c28f5 23% 82%, #4c2530f5);
+  box-shadow: 0 4px 14px #0b0710a8;
+  font: 500 clamp(12px, 1.55cqw, 17px)/1.45 serif;
+}
+#story-dialogue strong { flex: none; color: #ffc49e; }
+#story-dialogue span { text-align: start; }
+#story-dialogue:focus-visible { outline: 2px solid #ffe2a6; }
+#camp-epigraph, #ending-scroll {
+  margin: 0 auto 8px;
+  padding: 6px 12px;
+  border-block: 1px solid #957050;
+  color: #f4d9b1;
+  background: linear-gradient(90deg, #5f332b2e, #6b483b77, #5f332b2e);
+  font: 500 clamp(12px, 1.5cqw, 17px)/1.5 serif;
+}
+#ending-scroll { margin-bottom: 12px; padding: 12px; }
+#ending-scroll strong { color: #ffd18c; font-size: 1.13em; }
+#ending-scroll p { margin: .22em 0; }
+#ending-scroll strong + p { color: #f1b8a7; margin-bottom: .5em; }
+#pact-strip {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  margin: 0 auto 8px;
+  color: #ffd1b2;
+  font: 600 clamp(11px, 1.35cqw, 14px)/1.4 system-ui;
+}
+#pact-strip span {
+  padding: 3px 7px;
+  border: 1px solid #9c5451;
+  border-inline-start: 3px solid #bd625e;
+  background: #532731;
+  overflow-wrap: anywhere;
+}
+#route-map {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  align-items: center;
+  justify-items: center;
+  width: min(100%, 480px);
+  margin: 0 auto 8px;
+  min-height: 60px;
+  color: #f3cfa6;
+  font: 700 clamp(11px, 1.6cqw, 16px)/1.1 serif;
+}
+#route-map svg { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; }
+#route-map path { fill: none; stroke: #a77358; stroke-width: 1.5; }
+#route-map span { border: 1px solid #8d6551; background: #271c25; border-radius: 3px; padding: 3px 7px; }
+#route-map .route-cleared { color: #ffe0aa; background: #583b31; }
+#route-map .route-boss { color: #ffacac; border-color: #b76466; }
+.route-fork { display: grid; gap: 5px; }
+.court-preview { display: grid; justify-items: center; gap: 3px; margin-bottom: 2px; }
+.court-preview svg { width: min(100%, 154px); height: clamp(33px, 8cqw, 78px); }
+.court-preview .court-floor { fill: #191720; stroke: #af7656; stroke-width: 8; }
+.court-preview .court-ring { fill: none; stroke: #97574e; stroke-width: 8; }
+.court-preview .court-wall { fill: #674052; }
+.court-preview .court-water { fill: #31546b; }
+.court-preview .court-screen { fill: #a7765e; }
+.court-preview .court-mechanism { fill: #f0be81; }
+.interlude .court-preview span { color: #eab995; }
+.interlude #description:empty { display: none; }
+.story-room #description { color: #f3d6b8; font-family: serif; font-size: clamp(13px, 1.8cqw, 18px); }
+.story-room .choice:disabled { opacity: .58; cursor: default; }
+#boss.crimson-moon { color: #ffd1dd; }
+#boss.crimson-moon > div { border-color: #e98b97; background: #40152e; }
+#boss.crimson-moon #boss-fill { background: linear-gradient(90deg, #ac2e62, #ff7294); }
+#boss.crimson-moon.enraged #boss-fill {
+  background: linear-gradient(90deg, #d7386a, #ff8b89 78%, #fff2c4);
+  box-shadow: 0 0 1.2cqw #ff6183;
+}
+#announcement.moon-enrage {
+  max-width: 92%;
+  padding-inline: 1em;
+  color: #ffdfbf;
+  text-align: center;
+  white-space: normal;
+  letter-spacing: .12em;
+  border-color: #e97992;
+  background: linear-gradient(90deg, transparent, #63233e 15% 85%, transparent);
+}
+
+@media (orientation: landscape) and (max-height: 540px) {
+  #overlay.interlude { padding-top: calc(var(--safe-top) + 36px); }
+  .interlude #panel { padding: 5px 10px; }
+  .interlude .choice { min-height: 86px; gap: 4px; padding: 5px 8px; }
+  #route-map { min-height: 38px; margin-bottom: 4px; }
+  #route-map span { padding-block: 2px; }
+  .route-fork { gap: 2px; }
+  .court-preview svg { height: 32px; }
+  #story-dialogue { top: calc(var(--safe-top) + 77px); padding-block: 3px; }
+  #story-dialogue:not([hidden]) + #announcement { top: max(36%, calc(var(--safe-top) + 115px)); }
+}
+
+@media (orientation: portrait) {
+  #story-dialogue { top: max(23%, calc(var(--safe-top) + 140px)); max-width: 94%; }
+  #route-map { min-height: 52px; }
+}

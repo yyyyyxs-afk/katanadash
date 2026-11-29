@@ -41,6 +41,7 @@
     <button id="btn-dash" type="button" aria-label="拔刀斩一闪" hidden>
       <i id="dash-mask"></i><span id="dash-title">拔刀斩</span><small id="dash-count"></small>
     </button>
+    <button id="story-dialogue" type="button" aria-label="略过对白" hidden><strong></strong><span></span></button>
     <div id="announcement" role="status" hidden></div>
     <section id="overlay" aria-label="游戏菜单">
       <div id="panel" tabindex="-1">
@@ -48,10 +49,14 @@
           <p id="challenge-status" role="status"></p>
           <button id="btn-free" type="button" class="lacquer-button" hidden>自由选局</button>
         </div>
-        <div id="journey-bar" role="group" aria-label="四幕十二关征途" hidden></div>
+        <div id="journey-bar" role="group" aria-label="五幕十三关征途" hidden></div>
         <p id="eyebrow"></p>
         <h1 id="heading"></h1>
         <p id="description"></p>
+        <blockquote id="camp-epigraph" hidden></blockquote>
+        <div id="route-map" role="group" hidden></div>
+        <div id="pact-strip" role="group" aria-label="妖刀双刃契约" hidden></div>
+        <section id="ending-scroll" aria-label="真结局 · 卷轴题跋" hidden></section>
         <div id="run-select" hidden>
           <fieldset id="difficulty" aria-label="游戏难度">
             <label><input type="radio" name="difficulty" value="ronin" checked><span>浪人 · 标准</span></label>
