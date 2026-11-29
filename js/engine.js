@@ -5883,7 +5883,7 @@
     ctx.restore();
   }
 
-  K.draw = (ctx, game, idleTime, idleStage, battleVisible, screenUnit = 1) => {
+  K.draw = (ctx, game, idleTime, idleStage, battleVisible, screenUnit = 1, showChargeMeter = true) => {
     const stage = game ? game.stage : idleStage;
     const camera = game ? game.camera : { x: -K.view.w / 2, y: -K.view.h / 2 };
     const time = game ? game.time : idleTime;
@@ -6054,7 +6054,7 @@
     if (battleVisible && game.phase === "battle" && (game.intent >= 100 || game.intentBurst > 0)) {
       intentFrame(ctx, time, game.intentBurst, w, h);
     }
-    if (battleVisible && (game.player.chargeReady || game.player.chargeTime > .14)) {
+    if (battleVisible && showChargeMeter && (game.player.chargeReady || game.player.chargeTime > .14)) {
       const p = game.player;
       const x = K.clamp(worldX + p.x * zoom, 48 * screenUnit, w - 48 * screenUnit);
       const y = Math.min(worldY + (p.y + 22) * zoom + 3 * screenUnit, h - 30 * screenUnit);

@@ -22,7 +22,8 @@
     dojoButton: byId("btn-dojo"), codexButton: byId("btn-codex"),
     runSelect: byId("run-select"), heroes: byId("hero-select"), heroDetail: byId("hero-detail"),
     challengeBanner: byId("challenge-banner"), challengeStatus: byId("challenge-status"), free: byId("btn-free"),
-    reroll: byId("btn-reroll"), campTea: byId("camp-tea"), depart: byId("camp-depart"), journey: byId("journey-bar"), slots: byId("slot-strip"), quest: byId("main-quest"),
+    reroll: byId("btn-reroll"), campTea: byId("camp-tea"), campActions: byId("camp-actions"), depart: byId("camp-depart"),
+    journey: byId("journey-bar"), slots: byId("slot-strip"), quest: byId("main-quest"),
     records: byId("records"), controls: byId("controls"), rotate: byId("rotate"), closeRotate: byId("btn-rotate"),
     sealButton: byId("btn-seals"), sealGrid: byId("seal-grid"), sealToast: byId("seal-toast"),
     poster: byId("poster-modal"), posterImage: byId("poster-image"), posterDownload: byId("poster-download"),
@@ -30,7 +31,9 @@
   };
   const ctx = ui.arena.getContext("2d");
   const stickKnob = ui.stick.firstElementChild;
-  const touchScreen = window.matchMedia("(pointer: coarse)");
+  const touchScreen = window.matchMedia("(any-pointer: coarse)");
+  const smallScreen = window.matchMedia("(max-width: 960px)");
+  let usedTouch = false;
   const recordKey = "katanadash_records_v11";
   const dailyRecordKey = "katanadash_daily_v20";
   const sealKey = "katanadash_seals_v16";
@@ -550,7 +553,7 @@
     ui.challengeBanner.hidden = true;
     ui.free.hidden = true;
     ui.overlay.classList.remove("locked-kit");
-    ui.reroll.hidden = ui.depart.hidden = mode !== "blessing";
+    ui.reroll.hidden = ui.campActions.hidden = mode !== "blessing";
     ui.homeTools.hidden = mode !== "home";
     ui.collection.hidden = mode !== "dojo" && mode !== "codex";
     ui.sealGrid.hidden = mode !== "seals";
@@ -574,7 +577,7 @@
       const button = document.createElement("button");
       const title = document.createElement("strong");
       button.type = "button";
-      button.className = "choice";
+      button.className = options.length === 1 && !detail && !decoration ? "lacquer-button compact-action" : "choice";
       if (decoration?.disabled) button.disabled = true;
       if (decoration?.route) button.append(courtyardPreview(decoration.route.layout));
       if (decoration?.primary) button.classList.add("endless-choice");
@@ -889,7 +892,6 @@
     ui.overlay.hidden = true;
     ui.hud.hidden = false;
     updateTouchPad();
-    ui.stick.hidden = false;
     ui.pause.hidden = false;
     ui.pause.textContent = "暂停";
     ui.announcement.hidden = Boolean(game.bossEntrance) || game.time >= announceUntil;
@@ -898,11 +900,22 @@
 
   function updateTouchPad() {
     const battle = mode === "battle";
-    const meleeTouch = battle && touchScreen.matches && K.weapons[game.weapon].melee;
+    const touch = touchScreen.matches || navigator.maxTouchPoints > 0 || usedTouch;
+    const melee = battle && K.weapons[game.weapon].melee;
+    const meleeTouch = touch && melee;
+    ui.stick.hidden = !battle || !(touch || smallScreen.matches);
     ui.meleePad.hidden = !meleeTouch;
     ui.dash.hidden = !battle || Boolean(meleeTouch);
+    ui.dash.style.pointerEvents = melee && !touch ? "none" : "";
   }
   touchScreen.addEventListener("change", updateTouchPad);
+  smallScreen.addEventListener("change", updateTouchPad);
+  window.addEventListener("pointerdown", function detectTouch(event) {
+    if (event.pointerType !== "touch") return;
+    usedTouch = true;
+    window.removeEventListener("pointerdown", detectTouch, true);
+    updateTouchPad();
+  }, true);
 
   let synergyNoticeTimer;
   function change(event, id) {
@@ -1829,7 +1842,7 @@
         }
       }
     }
-    K.draw(ctx, game, now / 1000, idleStage, mode === "battle", K.view.w / width);
+    K.draw(ctx, game, now / 1000, idleStage, mode === "battle", K.view.w / width, ui.meleePad.hidden);
     K.audio.tick();
     requestAnimationFrame(frame);
   }

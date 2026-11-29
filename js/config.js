@@ -101,7 +101,7 @@ window.Katana = window.Katana || {};
     slash: { name: "居合太刀", tag: "穿透 · 破盾", info: "6 发 · 宽弧穿透", clip: 6, interval: .32, swing: .24, speed: 520, damage: 32, radius: 19, range: 450, color: "#c8fff2" },
     fan: { name: "铁扇", tag: "五针 · 近爆", info: "4 发 · 五针扇形齐射", clip: 4, interval: .33, swing: .22, speed: 795, damage: 13, radius: 2, range: 350, color: "#fac8bb" },
     bow: { name: "破魔重弓", tag: "贯敌 · 破盾", info: "3 发 · 重箭穿透并破盾", clip: 3, interval: .44, swing: .28, speed: 980, damage: 52, radius: 5, range: 640, color: "#ffd88a" },
-    chain: { name: "雷锁链", tag: "跳电 · 控场", info: "5 发 · 命中连锁跳电 3 敌", clip: 5, interval: .29, swing: .2, speed: 690, damage: 22, radius: 4, range: 430, color: "#c2a6ff" },
+    chain: { name: "雷锁链", tag: "跳电 · 控场", info: "5 发 · 连锁跳电 3 敌", clip: 5, interval: .29, swing: .2, speed: 690, damage: 22, radius: 4, range: 430, color: "#c2a6ff" },
     katana: {
       name: "打刀 · 村正", tag: "近战", info: "主动三连斩削弹 · 满蓄「居合长空斩」", melee: true, clip: 0,
       charge: .90, technique: "居合长空斩", parryIntent: 4,
