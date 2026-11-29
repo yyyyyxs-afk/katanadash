@@ -126,11 +126,11 @@ window.Katana = window.Katana || {};
     thunder_drum: { hp: 108, speed: 94, r: 16, color: "#7f67d6", name: "雷鼓鬼" },
     musketeer: { hp: 66, speed: 102, r: 13, color: "#d45348", name: "铁炮足轻" },
     snow_fox: { hp: 82, speed: 124, r: 14, color: "#9ee2ff", name: "雪女妖狐" },
-    hime: { hp: 1350, speed: 120, r: 21, color: "#e56d97", name: "花伞鬼姬" },
-    miniboss: { hp: 2150, speed: 148, r: 23, color: "#7f5bd4", name: "雷切影将" },
-    boss: { hp: 3650, speed: 95, r: 31, color: "#e34f45", name: "赤鬼大将" },
-    sword_saint: { hp: 5100, speed: 112, r: 27, color: "#d9f1ff", name: "白银剑圣" },
-    crimson_moon: { hp: 6200, speed: 118, r: 29, color: "#ff4b72", name: "妖月神影" }
+    hime: { hp: 2050, speed: 120, r: 21, color: "#e56d97", name: "花伞鬼姬" },
+    miniboss: { hp: 3300, speed: 148, r: 23, color: "#7f5bd4", name: "雷切影将" },
+    boss: { hp: 5200, speed: 95, r: 31, color: "#e34f45", name: "赤鬼大将" },
+    sword_saint: { hp: 7200, speed: 112, r: 27, color: "#d9f1ff", name: "白银剑圣" },
+    crimson_moon: { hp: 8800, speed: 118, r: 29, color: "#ff4b72", name: "妖月神影" }
   };
   K.bossPhases = {
     hime: { name: "落樱鬼舞", speed: 1.22, guard: "paper_doll", color: "#ff95bb" },
@@ -363,6 +363,24 @@ window.Katana = window.Katana || {};
     provisions: { icon: "🔥", title: "营地薪火", tiers: ["立即获得 20 魂火。"] },
     matcha: { icon: "🍵", title: "玉露抹茶", tiers: ["立即补满护盾，获得 35 剑意。"] }
   };
+  K.synergies = {
+    icefire: { name: "冰火碎爆", souls: ["frost_step", "ember_blast"] },
+    thunderPetals: { name: "雷樱散舞", souls: ["sakura_split", "thunder_counter"] },
+    stillWater: { name: "止水必杀", souls: ["chrono_guard", "soul_reap"] },
+    shadowThunder: { name: "影雷齐鸣", souls: ["shadow_petal", "echo_flash"] },
+    shieldThunder: { name: "刚盾震雷", souls: ["aegis_parry", "thunder_counter"] },
+    emberPetals: { name: "绯焰花葬", souls: ["ember_blast", "crimson_harvest"] },
+    deepFrost: { name: "极寒崩架", souls: ["frost_step", "vast_domain"] },
+    echoSever: { name: "残影绝斩", souls: ["soul_reap", "echo_flash"] }
+  };
+  K.styleRanks = [
+    { name: "凡", grade: "D", points: 0, damage: 1, intent: 1 },
+    { name: "刃", grade: "C", points: 25, damage: 1, intent: 1 },
+    { name: "影", grade: "B", points: 60, damage: 1.06, intent: 1 },
+    { name: "鬼", grade: "A", points: 105, damage: 1.10, intent: 1.10 },
+    { name: "极", grade: "S", points: 155, damage: 1.15, intent: 1.15 }
+  ];
+  K.bossPosture = { hime: 140, miniboss: 165, boss: 195, sword_saint: 220, crimson_moon: 250 };
   K.rerollCost = 25;
   K.forges = {
     vitality: { name: "体魄", icon: "❤️", costs: [70, 150], detail: "生命上限 +1，立刻回复 1 格生命" },

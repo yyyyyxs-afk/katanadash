@@ -162,6 +162,25 @@ window.Katana = window.Katana || {};
       tone(t + .034, 88, 27, .32, .29);
       brush(t + .04, 610, .25, .18);
     },
+    clash(t) {
+      brush(t, 6900, .10, .25);
+      tone(t, 2370, 2690, .42, .19, "triangle");
+      tone(t + .018, 4680, 4530, .30, .095);
+    },
+    posture_break(t) {
+      brush(t, 3900, .21, .25);
+      tone(t, 186, 63, .53, .31, "triangle");
+      tone(t + .023, 564, 294, .40, .12);
+    },
+    deathblow(t) {
+      tone(t, 154, 28, .50, .37, "triangle");
+      brush(t + .025, 5100, .15, .29);
+      tone(t + .031, 1510, 420, .21, .12);
+    },
+    style_rank(t) {
+      tone(t, 698, 932, .15, .085, "triangle");
+      tone(t + .065, 1397, 1750, .19, .072);
+    },
     clang(t) { brush(t, 6300, .065, .15); tone(t, 2490, 1840, .13, .12, "triangle"); },
     kunai(t) { tone(t, 740, 310, .075, .09, "triangle"); },
     slash(t) { brush(t, 3300, .18, .17); tone(t, 470, 145, .15, .09); },

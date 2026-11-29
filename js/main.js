@@ -6,6 +6,8 @@
   const ui = {
     game: byId("game"), arena: byId("arena"), hud: byId("hud"), health: byId("health"),
     ammo: byId("ammo"), wavePlace: byId("wave-place"), waveMode: byId("wave-mode"), boss: byId("boss"), bossFill: byId("boss-fill"),
+    bossPosture: byId("boss-posture"), swordStyle: byId("sword-style"),
+    synergyStrip: byId("synergy-strip"), synergyNotice: byId("synergy-notice"),
     magazine: byId("magazine"), ammoLabel: byId("ammo-label"), reloadTrack: byId("reload-track"), reloadFill: byId("reload-fill"),
     intent: byId("intent"), intentRank: byId("intent-rank"), intentFill: byId("intent-fill"), blessings: byId("blessings-bar"),
     soulHud: byId("soul-hud"), forge: byId("forge-bar"), forgeBalance: byId("forge-balance"),
@@ -433,6 +435,17 @@
     }
   }
 
+  function updateSynergyBadges() {
+    ui.synergyStrip.replaceChildren();
+    ui.synergyStrip.hidden = (mode !== "blessing" && mode !== "pause") || !game.activeSynergies.size;
+    if (ui.synergyStrip.hidden) return;
+    for (const id of game.activeSynergies) {
+      const badge = document.createElement("span");
+      badge.textContent = "✦ " + K.synergies[id].name;
+      ui.synergyStrip.append(badge);
+    }
+  }
+
   function updateSlots() {
     ui.slots.replaceChildren();
     ui.slots.classList.toggle("resonant", Boolean(game.resonance));
@@ -458,6 +471,7 @@
       const selected = button.dataset.soul === picked;
       button.disabled = Boolean(picked);
       button.classList.toggle("camp-picked", selected);
+      if (picked) button.querySelector(".synergy-option")?.remove();
       if (selected) button.querySelector(".blessing-level").textContent = K.soulCards[picked].slot ? "已习得" : "已领取";
     }
     ui.depart.disabled = !picked;
@@ -536,6 +550,8 @@
     ui.sealGrid.hidden = mode !== "seals";
     ui.journey.hidden = mode !== "blessing" && mode !== "pause" && mode !== "interlude" && mode !== "story";
     ui.slots.hidden = ui.forge.hidden = mode !== "blessing";
+    ui.synergyNotice.hidden = true;
+    updateSynergyBadges();
     ui.quest.hidden = mode !== "home";
     if (!ui.journey.hidden) updateJourney();
     if (!ui.slots.hidden) {
@@ -580,6 +596,12 @@
       }
       title.textContent = name;
       button.append(title);
+      if (decoration?.synergies?.length) {
+        const synergy = document.createElement("span");
+        synergy.className = "synergy-option";
+        synergy.textContent = decoration.synergies.map(name => "✦ 连携 · " + name).join("／");
+        button.append(synergy);
+      }
       if (decoration?.tag) {
         const tag = document.createElement("span");
         tag.className = "weapon-tag";
@@ -602,7 +624,6 @@
 
   function home() {
     mode = "home";
-    if (game) game.bossIntro = null;
     game = null;
     idleStage = K.arena.setStage(1);
     K.audio.music(false, false);
@@ -865,11 +886,21 @@
     ui.stick.hidden = false;
     ui.pause.hidden = false;
     ui.pause.textContent = "暂停";
-    ui.announcement.hidden = Boolean(game.bossIntro) || game.time >= announceUntil;
+    ui.announcement.hidden = Boolean(game.bossEntrance) || game.time >= announceUntil;
     updateHud();
   }
 
+  let synergyNoticeTimer;
   function change(event, id) {
+    if (event === "synergy") {
+      updateSynergyBadges();
+      ui.synergyNotice.textContent = "✦ 秘传连携激活 · " + id.join("、") + "！";
+      ui.synergyNotice.hidden = false;
+      clearTimeout(synergyNoticeTimer);
+      synergyNoticeTimer = setTimeout(() => { ui.synergyNotice.hidden = true; }, 3400);
+      K.audio.play("style_rank");
+      return;
+    }
     if (event === "seen") {
       if (!codex.seen[id]) {
         codex.seen[id] = true;
@@ -996,6 +1027,10 @@
     const choices = offers.map(id => {
       const { title, icon, slot, tiers } = K.soulCards[id];
       const current = game.soulLevel(id);
+      const synergies = Object.entries(K.synergies)
+        .filter(([key, { souls }]) => !game.activeSynergies.has(key) && souls.includes(id) &&
+          game.soulLevel(souls.find(soul => soul !== id)))
+        .map(([, { name }]) => name);
       const level = !slot ? "补给" : current ? "Lv." + current + " → " + (current + 1) : "Lv.1";
       return [title, tiers[current], () => {
         if (game.bless(id) && mode === "blessing") {
@@ -1003,7 +1038,7 @@
           updateCampPick();
           ui.panel.focus({ preventScroll: true });
         }
-      }, { id, badge: icon, slot, level }];
+      }, { id, badge: icon, slot, level, synergies }];
     });
     if (mode === "heirloom") {
       menu("道场传承", "家传铭魂", "习得一枚 Lv.1 刀魂后开始第 1 关。", choices);
@@ -1111,7 +1146,7 @@
     game.fx.length = 0;
     mode = "settled";
     const heading = won ? "破阵通关" : game.endless ? "无尽止步" : "阵中折刃";
-    const detail = `${game.hero.name} · ${game.rules.name} · ${waveLabel()} · 本局弹反 ${game.parries} 次 · 修行印 +${game.honorEarned}（余额 ${dojo.honor}）`;
+    const detail = `${game.hero.name} · ${game.rules.name} · ${waveLabel()} · 本局弹反 ${game.parries} 次 · 最高剑势 ${K.styleRanks[game.peakStyleRank].name} · 拼刀看破 ${game.clashes} 次 · 修行印 +${game.honorEarned}（余额 ${dojo.honor}）`;
     const choices = [["再战一局", "返回备战", home]];
     if (won) choices.unshift(["踏入无尽修罗", `继承刀魂与锻体，从第 ${K.waves.length + 1} 关继续`, () => game.enterEndless(), { primary: true }]);
     choices.push(["复制挑战链接", game.seed === undefined ? "以本局配置发起固定种子挑战" : "分享本局种子与配置", copyChallenge]);
@@ -1285,6 +1320,8 @@
       text(value, x + 12, y + 49, 23, ivory, 244, 700);
     }
 
+    text("最高剑势  " + K.styleRanks[game.peakStyleRank].name, 74, 329, 17, gold, 244, 700);
+    text("拼刀看破  " + game.clashes + " 次", 358, 329, 17, gold, 244, 700);
     line(62, 341, 898, vermilion);
     text(game.resonance ? "已学秘籍 · " + game.resonanceBonus.name : "已学秘籍", 62, 366, 20, gold, 300, 700);
     for (const [i, { id, level }] of game.soulSummary().entries()) {
@@ -1434,8 +1471,33 @@
       waveKey = wave;
     }
     ui.boss.hidden = !game.boss || game.boss.hp <= 0;
-    if (!ui.boss.hidden) ui.bossFill.style.transform = `scaleX(${game.boss.hp / game.boss.maxHp})`;
-    ui.announcement.hidden = Boolean(game.bossIntro) || game.time >= announceUntil;
+    if (!ui.boss.hidden) {
+      const boss = game.boss;
+      ui.bossFill.style.transform = "scaleX(" + boss.hp / boss.maxHp + ")";
+      ui.bossPosture.firstElementChild.style.transform = "scaleX(" + boss.posture / boss.maxPosture + ")";
+      ui.bossPosture.classList.toggle("broken", boss.broken > 0);
+      ui.bossPosture.setAttribute("aria-valuemax", boss.maxPosture);
+      ui.bossPosture.setAttribute("aria-valuenow", Math.round(boss.posture));
+    }
+    const rank = K.styleRanks[game.styleRank];
+    const next = K.styleRanks[game.styleRank + 1];
+    const progressStyle = next ? (game.stylePoints - rank.points) / (next.points - rank.points) : 1;
+    ui.swordStyle.style.setProperty("--style-progress", progressStyle);
+    if (ui.swordStyle.dataset.rank !== rank.grade) {
+      const rising = +(ui.swordStyle.dataset.tier || 0) < game.styleRank;
+      ui.swordStyle.dataset.rank = rank.grade;
+      ui.swordStyle.dataset.tier = game.styleRank;
+      ui.swordStyle.querySelector("strong").textContent = rank.name;
+      ui.swordStyle.setAttribute("aria-label", "剑势 " + rank.name + " " + rank.grade);
+      if (rising && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        ui.swordStyle.animate([
+          { transform: "translateY(0)", filter: "brightness(1)" },
+          { transform: "translateY(-4px)", filter: "brightness(1.7)" },
+          { transform: "translateY(0)", filter: "brightness(1)" }
+        ], { duration: 360, easing: "ease-out" });
+      }
+    }
+    ui.announcement.hidden = Boolean(game.bossEntrance) || game.time >= announceUntil;
   }
 
   function stopStick() {
@@ -1479,7 +1541,7 @@
   }
 
   function pressDash() {
-    if (game.bossIntro) return;
+    if (game.bossEntrance) return;
     K.audio.unlock();
     dashQueued = true;
     ui.dash.classList.add("pressed");
@@ -1502,7 +1564,7 @@
   }
 
   ui.arena.addEventListener("pointerdown", event => {
-    if (mode !== "battle" || event.button !== 0) return;
+    if (mode !== "battle" || game.bossEntrance || event.button !== 0) return;
     if (event.pointerType === "touch" && event.offsetX >= width * .55) {
       event.preventDefault();
       pressDash();
@@ -1566,8 +1628,9 @@
     if (mode !== "battle") return;
     if (event.code === "Space" && !ui.dialogue.hidden) dismissDialogue();
     if (moveKeys.has(event.code) || dashKeys.has(event.code)) event.preventDefault();
+    if (game.bossEntrance) return;
     if (moveKeys.has(event.code) || event.code === "Space") keys.add(event.code);
-    if (dashKeys.has(event.code) && !event.repeat && !game.bossIntro) {
+    if (dashKeys.has(event.code) && !event.repeat) {
       K.audio.unlock();
       dashQueued = true;
     }
@@ -1607,7 +1670,13 @@
     if (mode === "battle") {
       accumulator += elapsed;
       while (accumulator >= step && mode === "battle") {
+        const entrance = game.bossEntrance;
         game.update(step, input());
+        if (entrance !== game.bossEntrance) {
+          clearInput();
+          accumulator = 0;
+          break;
+        }
         accumulator -= step;
       }
       if (mode === "battle") updateHud();

@@ -1137,3 +1137,102 @@ h1 {
   #story-dialogue { top: max(23%, calc(var(--safe-top) + 140px)); max-width: 94%; }
   #route-map { min-height: 52px; }
 }
+#boss > #boss-posture {
+  height: clamp(3px, .36cqw, 5px);
+  margin-top: 2px;
+  border: 1px solid #976047;
+  background: #311b20;
+}
+#boss-posture i, #sword-style i {
+  display: block;
+  height: 100%;
+  transform-origin: left;
+  background: linear-gradient(90deg, #b8443a, #ffe091);
+}
+#boss-posture.broken i {
+  background: #ff414c;
+  animation: posture-pulse .52s ease-in-out infinite alternate;
+}
+#hud:has(#boss:not([hidden])) ~ #story-dialogue { top: max(22%, calc(var(--safe-top) + 124px)); }
+#hud:has(#boss:not([hidden])) ~ #announcement.reinforcement { top: max(30%, calc(var(--safe-top) + 183px)); }
+@keyframes posture-pulse {
+  from { filter: brightness(.9); }
+  to { filter: brightness(1.65); box-shadow: 0 0 7px #ff635b; }
+}
+#sword-style {
+  position: absolute;
+  top: calc(var(--safe-top) + 3% + 2.1em);
+  right: calc(var(--safe-right) + 3%);
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: center;
+  column-gap: .36em;
+  padding: .18em .42em .24em;
+  border: 3px double #9c6d52;
+  background: #291a20e8;
+  color: #dfbaa0;
+}
+#sword-style strong { font: 900 1.24em/1.1 serif; }
+#sword-style span { font: 700 .73em/1 serif; }
+#sword-style i {
+  grid-column: 1 / -1;
+  height: 2px;
+  margin-top: 2px;
+  transform: scaleX(var(--style-progress, 0));
+}
+#sword-style[data-rank="B"] { color: #ffdeb1; }
+#sword-style[data-rank="A"], #sword-style[data-rank="S"] {
+  border-color: #ecad65;
+  color: #ffe39e;
+  background: #642528ef;
+}
+#sword-style[data-rank="S"] { box-shadow: 0 0 9px #ff6a435a, inset 0 0 5px #ffba4455; }
+#synergy-strip {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 3px 6px;
+  margin: 0 auto 5px;
+  color: #dfb377;
+  font: 700 clamp(10px, 1.2cqw, 14px)/1.25 serif;
+}
+#synergy-strip span {
+  padding: .14em .45em;
+  border: 1px solid #8e643c;
+  background: #342519;
+}
+.choice .synergy-option {
+  color: #ffda85;
+  font: 800 clamp(10px, 1.3cqw, 15px)/1.25 serif;
+  overflow-wrap: anywhere;
+}
+#synergy-notice {
+  margin-bottom: 5px;
+  color: #ffe29a;
+  text-align: center;
+  text-shadow: 0 0 9px #ec8c38;
+  font: 800 clamp(12px, 1.8cqw, 21px)/1.25 serif;
+}
+@media (pointer: coarse), (max-width: 960px) {
+  #sword-style { top: calc(var(--safe-top) + 48px); right: calc(var(--safe-right) + 8px); }
+  #hud:not([hidden]) ~ #seal-toast { top: calc(var(--safe-top) + 82px); }
+  #hud:has(#boss:not([hidden])) ~ #story-dialogue { top: max(16%, calc(var(--safe-top) + 84px)); }
+  #hud:has(#boss:not([hidden])) ~ #announcement.reinforcement { top: max(32%, calc(var(--safe-top) + 124px)); }
+  @media (orientation: portrait) {
+    #hud:has(#boss:not([hidden])) ~ #story-dialogue { top: max(27%, calc(var(--safe-top) + 192px)); }
+    #hud:has(#boss:not([hidden])) ~ #announcement.reinforcement { top: max(35%, calc(var(--safe-top) + 240px)); }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #boss-posture.broken i { animation: none; }
+}
+@media (orientation: landscape) and (max-height: 360px) {
+  #hud:has(#boss:not([hidden])) ~ #story-dialogue {
+    top: auto;
+    bottom: calc(var(--safe-bottom) + 12px);
+  }
+  #hud:has(#boss:not([hidden])) ~ #announcement.reinforcement {
+    top: auto;
+    bottom: calc(var(--safe-bottom) + 46px);
+  }
+}

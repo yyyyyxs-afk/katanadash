@@ -30,7 +30,13 @@
         <div id="soul-hud"></div>
       </div>
       <div id="wave"><span id="wave-place"></span><small id="wave-mode"></small></div>
-      <div id="boss" hidden><span></span><div><i id="boss-fill"></i></div></div>
+      <div id="sword-style" role="img" aria-label="剑势 凡">
+        <span>剑势</span><strong>凡</strong><i></i>
+      </div>
+      <div id="boss" hidden>
+        <span></span><div><i id="boss-fill"></i></div>
+        <div id="boss-posture" role="progressbar" aria-label="守幕体干"><i></i></div>
+      </div>
     </section>
     <div id="utilities">
       <button id="btn-mute" type="button" aria-pressed="false">音效开</button>
@@ -68,6 +74,8 @@
         </div>
         <div id="seal-grid" hidden></div>
         <div id="slot-strip" role="group" aria-label="已学秘籍与剑道共鸣" aria-live="polite" hidden></div>
+        <div id="synergy-strip" role="group" aria-label="已激活的双魂连携" hidden></div>
+        <div id="synergy-notice" role="status" hidden></div>
         <div id="choices"></div>
         <button type="button" id="btn-reroll" hidden>换一批</button>
         <div id="forge-bar" role="group" aria-label="魂火整备" hidden>
