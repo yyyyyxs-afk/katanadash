@@ -49,6 +49,11 @@ window.Katana = window.Katana || {};
       brush(t + .014, 3650, .14, .19);
       tone(t, 940, 160, .15, .12, "triangle");
     },
+    dash_ready(t) {
+      brush(t, 3000, .037, .035);
+      tone(t + .012, 1047, 1012, .19, .042, "triangle");
+      tone(t + .038, 1568, 1530, .22, .027);
+    },
     parry(t, step) {
       const pitch = 2 ** ((step - 1) / 12);
       tone(t, 1980 * pitch, 2390 * pitch, .16, .18, "triangle");

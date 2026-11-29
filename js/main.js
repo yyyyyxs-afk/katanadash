@@ -6,14 +6,15 @@
   const ui = {
     game: byId("game"), arena: byId("arena"), hud: byId("hud"), health: byId("health"),
     ammo: byId("ammo"), wavePlace: byId("wave-place"), waveMode: byId("wave-mode"), boss: byId("boss"), bossFill: byId("boss-fill"),
-    bossPosture: byId("boss-posture"), swordStyle: byId("sword-style"),
+    bossPosture: byId("boss-posture"), swordStyle: byId("sword-style"), styleBonus: byId("style-bonus"),
     synergyStrip: byId("synergy-strip"), synergyNotice: byId("synergy-notice"),
     magazine: byId("magazine"), ammoLabel: byId("ammo-label"), reloadTrack: byId("reload-track"), reloadFill: byId("reload-fill"),
     intent: byId("intent"), intentRank: byId("intent-rank"), intentFill: byId("intent-fill"), blessings: byId("blessings-bar"),
     soulHud: byId("soul-hud"), forge: byId("forge-bar"), forgeBalance: byId("forge-balance"),
     mute: byId("btn-mute"), pause: byId("btn-pause"), full: byId("btn-full"), stick: byId("stick"),
-    dash: byId("btn-dash"), dashTitle: byId("dash-title"), dashMask: byId("dash-mask"), dashCount: byId("dash-count"),
-    meleePad: byId("melee-pad"), slash: byId("btn-slash"), slashCharge: byId("slash-charge"), meleeDash: byId("btn-melee-dash"),
+    dash: byId("btn-dash"), dashTitle: byId("dash-title"), dashCount: byId("dash-count"),
+    meleePad: byId("melee-pad"), slash: byId("btn-slash"), slashCharge: byId("slash-charge"), slashAim: byId("slash-aim"),
+    meleeDash: byId("btn-melee-dash"), meleeDashTitle: byId("melee-dash-title"), meleeDashCount: byId("melee-dash-count"),
     dialogue: byId("story-dialogue"), epigraph: byId("camp-epigraph"), routeMap: byId("route-map"),
     pacts: byId("pact-strip"), ending: byId("ending-scroll"),
     announcement: byId("announcement"), overlay: byId("overlay"), eyebrow: byId("eyebrow"),
@@ -180,6 +181,7 @@
   let healthKey = "";
   let ammoKey = "";
   let dashKey = "";
+  let lastDashReadyEffect = null;
   let waveKey = "";
   let intentKey = "";
   let slotWave = 0;
@@ -195,6 +197,8 @@
   let mouseAim = null;
   let slashSource = null;
   let slashPointer = null;
+  let slashOriginX = 0, slashOriginY = 0;
+  let slashAim = null;
   let originX = 0;
   let originY = 0;
   let stickRadius = 32;
@@ -665,7 +669,7 @@
         game.beginWave();
       }, { weapon: id, tag: w.tag }];
     });
-    const touchControls = "触屏左下固定摇杆 · 右半轻点一闪 · 近战点斩削弹，长按斩蓄力";
+    const touchControls = "左下摇杆移动 · 右半轻点一闪 · 点斩削弹，拖斩瞄准，长按蓄力";
     const controls = touchScreen.matches ? touchControls :
       `WASD / 方向键移动（远程可拖拽） · 空格 / Shift 一闪 · Esc 暂停 · ${meleeControls} · 近战右键/K 一闪`;
     const scenario = trial
@@ -906,7 +910,6 @@
     ui.stick.hidden = !battle || !(touch || smallScreen.matches);
     ui.meleePad.hidden = !meleeTouch;
     ui.dash.hidden = !battle || Boolean(meleeTouch);
-    ui.dash.style.pointerEvents = melee && !touch ? "none" : "";
   }
   touchScreen.addEventListener("change", updateTouchPad);
   smallScreen.addEventListener("change", updateTouchPad);
@@ -1402,7 +1405,7 @@
       K.audio.music(false, game.bossMusic, game.stageIndex);
       ui.pause.textContent = "继续";
       menu(waveLabel(), "暂停", "", [["继续战斗", "", pause]], "",
-        touchScreen.matches ? "近战兵器：点斩削弹，长按松手放蓄力绝技 · 点闪拔刀" : meleeControls);
+        touchScreen.matches ? "近战兵器：点斩削弹，拖斩瞄准，长按松手放绝技 · 点闪拔刀" : meleeControls);
     } else if (mode === "pause") {
       K.audio.unlock();
       K.audio.music(true, game.bossMusic, game.stageIndex);
@@ -1462,19 +1465,35 @@
       ui.intent.setAttribute("aria-valuenow", intent);
       ui.intent.setAttribute("aria-valuetext", `${rank}，${intent}%`);
     }
-    const charges = p.charges > 1 ? `×${p.charges}` : `${p.charges} / 1`;
-    const dashState = `${charges}/${ready}/${game.heroId}`;
+    const cooling = p.charges === 0;
+    const countdown = cooling ? (Math.ceil(p.recharge * 10) / 10).toFixed(1) + "s" : "";
+    const charges = cooling ? countdown : String(p.charges);
+    const ultimate = ready && !cooling;
+    const dashState = `${cooling}/${charges}/${ultimate}/${game.heroId}`;
     if (dashState !== dashKey) {
       dashKey = dashState;
-      ui.dashTitle.textContent = ready ? game.hero.ultimate.short : "拔刀斩";
-      ui.dash.classList.toggle("ultimate-ready", ready);
-      ui.dashCount.textContent = charges;
-      ui.dash.title = ready ? game.hero.ultimate.name : game.hero.draw;
-      ui.dash.setAttribute("aria-label", `${ui.dash.title}，充能 ${p.charges} 层`);
-      ui.meleeDash.classList.toggle("ultimate-ready", ready);
-      ui.meleeDash.lastElementChild.textContent = ready ? "极" : "闪";
-      ui.meleeDash.setAttribute("aria-label", `${ui.dash.title}，充能 ${p.charges} 层`);
+      ui.dashTitle.textContent = ultimate ? game.hero.ultimate.short : "拔刀斩";
+      ui.meleeDashTitle.textContent = ultimate ? "极" : "闪";
+      ui.dashCount.textContent = ui.meleeDashCount.textContent = charges;
+      ui.dash.title = ultimate ? game.hero.ultimate.name : game.hero.draw;
+      const status = cooling ? `冷却 ${countdown}` : `就绪，${p.charges} 层`;
+      for (const button of [ui.dash, ui.meleeDash]) {
+        button.classList.toggle("ultimate-ready", ultimate);
+        button.classList.toggle("cooling", cooling);
+        button.setAttribute("aria-label", `${ui.dash.title}，${status}`);
+      }
     }
+    const readyEffect = game.dashReadyEffect;
+    const justReady = !cooling && Boolean(readyEffect && readyEffect.life > 0);
+    for (const button of [ui.dash, ui.meleeDash]) {
+      if (cooling) button.style.setProperty("--dash-progress", `${game.dashProgress * 100}%`);
+      if (justReady && readyEffect !== lastDashReadyEffect && button.classList.contains("just-ready")) {
+        button.classList.remove("just-ready");
+        void button.offsetWidth;
+      }
+      button.classList.toggle("just-ready", justReady);
+    }
+    lastDashReadyEffect = readyEffect;
     if (slotWave !== game.wave) {
       slotWave = game.wave;
       ui.blessings.replaceChildren();
@@ -1497,7 +1516,6 @@
       soulCount = game.souls;
       ui.soulHud.textContent = `🔥 魂火 ${soulCount}`;
     }
-    ui.dashMask.style.setProperty("--cooldown", `${p.recharge / game.dashCooldown * 100}%`);
     const remaining = game.enemies.length + game.spawns.length;
     const modeLabel = K.waveObjectives[game.waveMode];
     const progress = game.waveMode === "seal_break" || game.waveMode === "assassinate"
@@ -1529,7 +1547,8 @@
       ui.swordStyle.dataset.rank = rank.grade;
       ui.swordStyle.dataset.tier = game.styleRank;
       ui.swordStyle.querySelector("strong").textContent = rank.name;
-      ui.swordStyle.setAttribute("aria-label", "剑势 " + rank.name + " " + rank.grade);
+      ui.styleBonus.textContent = rank.bonus;
+      ui.swordStyle.setAttribute("aria-label", `剑势 ${rank.name}，${rank.bonus}`);
       if (rising && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
         ui.swordStyle.animate([
           { transform: "translateY(0)", filter: "brightness(1)" },
@@ -1591,6 +1610,7 @@
     dashQueued = false;
     const pointer = K.weapons[game.weapon].melee ? (slashSource === ui.slash ? null : mouseAim) : bladePointer;
     state.aim = pointAim(pointer);
+    if (slashSource !== null) state.chargeAim = slashDirection(state, state.aim);
     return state;
   }
 
@@ -1603,6 +1623,8 @@
     const source = slashSource;
     const id = slashPointer;
     slashSource = slashPointer = null;
+    slashAim = null;
+    ui.slashAim.hidden = true;
     if (id !== null && source.hasPointerCapture(id)) source.releasePointerCapture(id);
   }
 
@@ -1624,14 +1646,41 @@
     slashSource = source;
     if (event) {
       slashPointer = event.pointerId;
+      if (source === ui.slash) {
+        slashOriginX = event.clientX;
+        slashOriginY = event.clientY;
+      }
       source.setPointerCapture(slashPointer);
     }
   }
 
-  function releaseSlash(touch) {
-    const { x, y } = movement();
-    const aim = (touch ? null : pointAim(mouseAim)) ??
-      (x || y ? Math.atan2(y, x) : touch ? game.meleeAim() : game.player.face);
+  function updateSlashAim(event) {
+    const dx = event.clientX - slashOriginX;
+    const dy = event.clientY - slashOriginY;
+    slashAim = Math.hypot(dx, dy) >= 10 ? Math.atan2(dy, dx) : null;
+    ui.slashAim.hidden = slashAim === null;
+    if (slashAim !== null) ui.slashAim.style.transform = `rotate(${slashAim}rad)`;
+  }
+
+  function slashDirection({ x, y }, pointerAim) {
+    if (slashSource === ui.slash && slashAim !== null) return slashAim;
+    if (slashSource === ui.arena) return pointerAim;
+    if (x || y) return Math.atan2(y, x);
+    return slashSource === ui.slash ? game.meleeAim() : game.player.face;
+  }
+
+  function previewSlash() {
+    const p = game.player;
+    if (!K.weapons[game.weapon].melee || p.dash || game.bossEntrance || game.battleEnding ||
+        game.iaiStop || game.ultimateQueue.length) return null;
+    if (p.dashReleaseAim !== null) return p.dashReleaseAim;
+    if (slashSource === ui.slash) return slashAim ?? p.chargeAim;
+    if (slashSource === "KeyJ") return slashDirection(movement());
+    return pointAim(mouseAim) ?? (ui.meleePad.hidden ? p.face : null);
+  }
+
+  function releaseSlash() {
+    const aim = slashDirection(movement(), slashSource === ui.arena ? pointAim(mouseAim) : null);
     clearSlashInput();
     game.releaseCharge(aim, dashQueued || game.player.dashBuffer > 0);
   }
@@ -1670,6 +1719,7 @@
     const melee = K.weapons[game.weapon].melee;
     if (melee && event.pointerType !== "touch") {
       event.preventDefault();
+      mouseAim = pointBlade(event);
       if (event.button === 0) pressSlash(ui.arena, event);
       if (event.button === 2) pressDash();
       return;
@@ -1704,7 +1754,7 @@
       mouseAim = pointBlade(event);
       if (event.button === 2 && (event.buttons & 2)) pressDash();
       if (slashSource === ui.arena && event.pointerId === slashPointer &&
-          event.button === 0 && !(event.buttons & 1)) releaseSlash(false);
+          event.button === 0 && !(event.buttons & 1)) releaseSlash();
     }
     if (event.pointerId !== stickPointer) return;
     updateStick(event);
@@ -1719,14 +1769,20 @@
     event.preventDefault();
     if (event.button === 0) pressSlash(ui.slash, event);
   });
+  ui.slash.addEventListener("pointermove", event => {
+    if (slashSource === ui.slash && event.pointerId === slashPointer) updateSlashAim(event);
+  });
   ui.slash.addEventListener("click", event => {
     if (event.detail || mode !== "battle" || slashSource !== null) return;
     pressSlash(ui.slash);
-    if (slashSource === ui.slash) releaseSlash(true);
+    if (slashSource === ui.slash) releaseSlash();
   });
   for (const source of [ui.arena, ui.slash]) {
     source.addEventListener("pointerup", event => {
-      if (source === slashSource && event.pointerId === slashPointer && event.button === 0) releaseSlash(source === ui.slash);
+      if (source !== slashSource || event.pointerId !== slashPointer || event.button !== 0) return;
+      if (source === ui.slash) updateSlashAim(event);
+      else mouseAim = pointBlade(event);
+      releaseSlash();
     });
     for (const name of ["pointercancel", "lostpointercapture"]) {
       source.addEventListener(name, event => {
@@ -1782,7 +1838,7 @@
   });
   window.addEventListener("keyup", event => {
     keys.delete(event.code);
-    if (event.code === "KeyJ" && slashSource === "KeyJ") releaseSlash(false);
+    if (event.code === "KeyJ" && slashSource === "KeyJ") releaseSlash();
   });
   window.addEventListener("blur", clearInput);
   window.addEventListener("pagehide", () => saveRecord());
@@ -1842,7 +1898,9 @@
         }
       }
     }
-    K.draw(ctx, game, now / 1000, idleStage, mode === "battle", K.view.w / width, ui.meleePad.hidden);
+    const battle = mode === "battle";
+    K.draw(ctx, game, now / 1000, idleStage, battle, K.view.w / width, ui.meleePad.hidden,
+      battle ? previewSlash() : null, slashAim !== null);
     K.audio.tick();
     requestAnimationFrame(frame);
   }

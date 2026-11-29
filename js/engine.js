@@ -9,6 +9,7 @@
   const shieldFront = Math.cos(75 * Math.PI / 180);
   const ninjaReach = 220;
   const lightningReach = 245;
+  const lightningRecovery = .85;
   const saintReach = 285;
   const eclipseReach = 365;
   const eclipseShadowMin = 165;
@@ -18,6 +19,7 @@
   const isCurseLantern = prop => prop.type === "curse_lantern";
   const sealPulse = 2.45;
   const spikePeriod = 2.6 + .78 + 1.25;
+  const poisonExposureLimit = .80;
   const courtyardGuards = [
     ["paper_doll", "shield_oni", "oni_bomb"],
     ["thunder_drum", "shield_oni", "shadow_ninja"],
@@ -128,6 +130,7 @@
       this.spawns = [];
       this.shots = [];
       this.fx = [];
+      this.dashReadyEffect = null;
       this.zones = [];
       this.frostZones = [];
       this.poisonZones = [];
@@ -237,6 +240,7 @@
       return R.dashCooldown * (this.hero.dashCdMul ?? this.hero.dashCooldownScale) *
         (1 - .06 * this.forges.agility) * this.resonanceBonus.cooldown * (this.pacts.has("lone_edge") ? .88 : 1);
     }
+    get dashProgress() { return this.player.charges ? 1 : 1 - this.player.recharge / this.dashCooldown; }
     get damageGift() {
       return (this.polishedBlade ? 1.08 : 1) * (this.pacts.has("blood_oath") ? 1.26 : 1) * (this.moonWard ? 1.2 : 1);
     }
@@ -302,6 +306,7 @@
       this.props = A.props(this.wave);
       this.shots = [];
       this.fx = [];
+      this.dashReadyEffect = null;
       this.zones = [];
       this.frostZones = [];
       this.poisonZones = [];
@@ -891,9 +896,14 @@
 
     recoverDash(refund = 0) {
       const p = this.player;
+      const wasCooling = p.charges === 0;
       // Natural recovery fills the base charge. Ultimate refunds can temporarily stack above it.
       p.charges = K.clamp(p.charges + refund, 1, 3);
       p.recharge = 0;
+      if (wasCooling && !this.battleEnding) {
+        this.dashReadyEffect = this.effect("dash_ready", p.x, p.y, .38, 0, "#d2fff5");
+        K.audio.play("dash_ready");
+      }
     }
 
     refundDash(seconds) {
@@ -1371,7 +1381,7 @@
     updateCharge(dt, input) {
       const p = this.player;
       if (!p.charging) return;
-      p.chargeAim = input.aim ?? (input.x || input.y ? Math.atan2(input.y, input.x) : p.face);
+      p.chargeAim = input.chargeAim ?? input.aim ?? (input.x || input.y ? Math.atan2(input.y, input.x) : p.face);
       if (p.chargeReady) return;
       p.chargeTime += dt;
       if (p.chargeTime + 1e-8 >= this.chargeDuration) {
@@ -1402,12 +1412,11 @@
     releaseCharge(aim, dashQueued = false) {
       const p = this.player;
       if (!p.charging) return;
-      if (dashQueued && p.chargeReady && !p.carryCharge && !p.retainCharge) {
+      if (p.carryCharge || (dashQueued && p.chargeReady && !p.retainCharge)) {
         p.dashReleaseAim = aim;
         return;
       }
       p.charging = false;
-      if (p.carryCharge) return;
       const w = K.weapons[this.weapon];
       const ready = p.chargeReady;
       const combo = p.retainCharge > 0 && p.chargeComboCooldown <= 1e-8;
@@ -1748,6 +1757,9 @@
     }
 
     interruptAttack(e) {
+      if (e.type === "miniboss" && clashStages.miniboss.includes(e.stage)) {
+        e.cooldown = lightningRecovery * e.attackRate;
+      }
       e.stage = "idle";
       e.wind = e.windTotal = e.combo = 0;
       e.vx = e.vy = 0;
@@ -2025,7 +2037,7 @@
         if (!p.comboTimer) p.comboStep = 0;
       }
       if (this.bufferedDash(input)) return true;
-      if (p.dashReleaseAim !== null) {
+      if (p.dashReleaseAim !== null && !p.carryCharge) {
         const aim = p.dashReleaseAim;
         p.dashReleaseAim = null;
         this.releaseCharge(aim);
@@ -2547,7 +2559,7 @@
       const poisoned = !airborne && this.poisonZones.some(zone => this.inGroundRange(zone, player, zone.radius));
       if (poisoned) {
         this.poisonExposure += dt;
-        if (this.poisonExposure + 1e-8 >= .65) {
+        if (this.poisonExposure + 1e-8 >= poisonExposureLimit) {
           this.poisonExposure = 0;
           this.hurt();
         }
@@ -2876,12 +2888,13 @@
     }
 
     enrage(e) {
-      const { name, speed, guard, color } = K.bossPhases[e.type];
+      const { name, speed, guard, guards = 2, color } = K.bossPhases[e.type];
+      const recovering = e.type === "miniboss" && (e.clashed || clashStages.miniboss.includes(e.stage));
       e.enraged = true;
       e.attackRate *= speed;
       e.stage = "idle";
       e.attack = 0;
-      e.cooldown = .4;
+      e.cooldown = recovering ? lightningRecovery * e.attackRate : .4;
       this.shake = Math.max(this.shake, 22);
       this.flash = .38;
       const saint = e.type === "sword_saint";
@@ -2898,7 +2911,7 @@
         this.spawnBossGuard(e, "musketeer", color);
         K.audio.play("eclipse_roar");
       } else {
-        for (let i = 0; i < 2; i++) this.spawnBossGuard(e, guard, color);
+        for (let i = 0; i < guards; i++) this.spawnBossGuard(e, guard, color);
         K.audio.play(saint ? "frost_cast" : "thunder");
       }
       this.onChange("enrage", e.type);
@@ -3143,10 +3156,13 @@
         if (e.wind > 0) return;
         if (--e.combo) {
           e.stage = "lightning_wind";
-          e.wind = e.windTotal = .12;
+          e.wind = e.windTotal = .50 * e.attackRate;
           e.face = e.aim = angle(e, player);
           return;
         }
+        e.stage = "idle";
+        e.cooldown = lightningRecovery * e.attackRate;
+        return;
       } else if (e.stage === "lightning_charge") {
         e.wind -= attackStep;
         if (e.wind <= 0) {
@@ -3159,7 +3175,7 @@
         e.wind -= attackStep;
         if (e.wind <= 0) {
           e.stage = "rush";
-          e.wind = e.windTotal = .18 / this.tempo;
+          e.wind = e.windTotal = .18 / (.86 * this.tempo);
           e.rushHit = false;
           K.audio.play("dash");
         }
@@ -3184,7 +3200,7 @@
         if (distance > 215 || A.trace(e.x, e.y, player.x, player.y) < 1) this.walk(e, player, dt);
         else if (!e.cooldown) {
           e.face = e.aim = angle(e, player);
-          e.combo = 3;
+          e.combo = 2;
           const ring = e.attack++ % 2;
           e.stage = ring ? "lightning_ring" : "lightning_charge";
           e.wind = e.windTotal = ring ? .55 : .34;
@@ -4188,11 +4204,41 @@
     }
   }
 
-  function samurai(ctx, p, game, time) {
+  function meleeDirection(ctx, aim, guided, full, weapon) {
+    ctx.save();
+    ctx.rotate(aim);
+    ctx.lineCap = "round";
+    const color = guided ? "#fff2c5" : "#b6f1ee";
+    if (guided) {
+      const length = full && weapon === "katana" ? 132 : full && weapon === "wakizashi" ? 108 : 68;
+      shape(ctx, "#d8fff226", 33, -9, length, 0, 33, 9);
+      ctx.beginPath();
+      ctx.moveTo(43, 0);
+      ctx.lineTo(length, 0);
+      ctx.strokeStyle = full ? "#fff4bdc9" : "#ddfff28c";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      shape(ctx, color, length + 6, 0, length - 3, -4, length, 0, length - 3, 4);
+    }
+    ctx.beginPath();
+    ctx.arc(0, 0, 38, -.23, .23);
+    ctx.strokeStyle = "#17212bea";
+    ctx.lineWidth = 4.5;
+    ctx.stroke();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+    shape(ctx, color, 43, 0, 38, -3, 37, 0, 38, 3);
+    ctx.restore();
+  }
+
+  function samurai(ctx, p, game, time, previewAim, dragged) {
     ctx.save();
     ctx.translate(p.x, p.y);
     const charged = p.charges > 0;
     const ready = game.intent === 100 || p.ultimateDash;
+    const readyFx = game.dashReadyEffect;
+    const gleam = readyFx && readyFx.life > 0 ? readyFx.life / readyFx.total : 0;
     ctx.save();
     ctx.translate(0, 9);
     ctx.scale(1, .57);
@@ -4243,6 +4289,37 @@
     }
     ctx.restore();
     oval(ctx, 0, 8, 18, 8, "#07080dc9");
+    ctx.save();
+    ctx.translate(0, 10);
+    ctx.scale(1, .47);
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.arc(0, 0, 21, .14, Math.PI - .14);
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = "#151b24ed";
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 0, 21, Math.PI - .14, Math.PI - .14 - (Math.PI - .28) * game.dashProgress, true);
+    ctx.strokeStyle = ready ? (Math.sin(time * 13) > 0 ? "#ffb453" : "#ff734d") : charged ? "#bdfff0" : "#8bd3d9";
+    ctx.lineWidth = ready ? 3.4 + .6 * Math.sin(time * 13) : 3;
+    ctx.stroke();
+    if (p.charges > 1) {
+      oval(ctx, -24, 7, 1.6, 3, "#d5fff4");
+      oval(ctx, 24, 7, 1.6, 3, "#d5fff4");
+    }
+    if (gleam) {
+      const radius = 20 + 40 * (1 - gleam);
+      ctx.globalAlpha = gleam;
+      ctx.beginPath();
+      ctx.arc(0, 0, radius, 0, TAU);
+      ctx.strokeStyle = "#254451";
+      ctx.lineWidth = 7 * gleam;
+      ctx.stroke();
+      ctx.strokeStyle = readyFx.color;
+      ctx.lineWidth = 2.5 * gleam;
+      ctx.stroke();
+    }
+    ctx.restore();
     ctx.save();
     const crouch = p.dash ? 1 : p.dashRecover ** 2 * (3 - 2 * p.dashRecover);
     const direction = crouch ? Math.atan2(p.dy, p.dx) : p.face;
@@ -4322,6 +4399,16 @@
       ctx.fillStyle = "#f8b281";
       ctx.fillRect(-20, 25, 40 * (1 - p.reload / game.reloadTime), 2);
     }
+    if (gleam) {
+      ctx.save();
+      ctx.translate(0, 5);
+      ctx.rotate(direction);
+      ctx.translate(14, 0);
+      ctx.globalAlpha = gleam;
+      bladeStar(ctx, 5 + 6 * gleam, readyFx.color);
+      ctx.restore();
+    }
+    if (previewAim !== null) meleeDirection(ctx, previewAim, dragged || p.chargeTime > .14 || p.chargeReady, p.chargeReady, game.weapon);
     ctx.restore();
   }
 
@@ -5479,6 +5566,7 @@
 
   function effects(ctx, list, ground) {
     for (const fx of list) {
+      if (fx.type === "dash_ready") continue;
       const onGround = fx.type === "afterimage" || fx.type === "dash_burst" || fx.type === "dash_brake" ||
         fx.type === "magma_fissure" || fx.type === "yin_yang";
       if (onGround !== ground || fx.life <= 0) continue;
@@ -5883,7 +5971,7 @@
     ctx.restore();
   }
 
-  K.draw = (ctx, game, idleTime, idleStage, battleVisible, screenUnit = 1, showChargeMeter = true) => {
+  K.draw = (ctx, game, idleTime, idleStage, battleVisible, screenUnit = 1, showChargeMeter = true, previewAim = null, dragged = false) => {
     const stage = game ? game.stage : idleStage;
     const camera = game ? game.camera : { x: -K.view.w / 2, y: -K.view.h / 2 };
     const time = game ? game.time : idleTime;
@@ -5990,12 +6078,12 @@
               oval(ctx, actor.x + Math.cos(a) * 24, actor.y + Math.sin(a) * 16, 2, 2, "#ffc380");
             }
           }
-          samurai(ctx, actor, game, time);
+          samurai(ctx, actor, game, time, previewAim, dragged);
           if (game.poisonExposure > 0) {
             ctx.strokeStyle = "#f2bb62";
             ctx.lineWidth = 3;
             ctx.beginPath();
-            ctx.arc(actor.x, actor.y + 4, 24, -Math.PI / 2, -Math.PI / 2 + TAU * game.poisonExposure / .65);
+            ctx.arc(actor.x, actor.y + 4, 24, -Math.PI / 2, -Math.PI / 2 + TAU * game.poisonExposure / poisonExposureLimit);
             ctx.stroke();
             ctx.font = "bold 12px serif";
             ctx.textAlign = "center";

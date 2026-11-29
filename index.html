@@ -30,8 +30,8 @@
         <div id="soul-hud"></div>
       </div>
       <div id="wave"><span id="wave-place"></span><small id="wave-mode"></small></div>
-      <div id="sword-style" role="img" aria-label="剑势 凡">
-        <span>剑势</span><strong>凡</strong><i></i>
+      <div id="sword-style" role="img" aria-label="剑势 凡，蓄势">
+        <span>剑势</span><span id="style-rank"><strong>凡</strong><small id="style-bonus">蓄势</small></span><i></i>
       </div>
       <div id="boss" hidden>
         <span></span><div><i id="boss-fill"></i></div>
@@ -48,8 +48,8 @@
       <i id="dash-mask"></i><span id="dash-title">拔刀斩</span><small id="dash-count"></small>
     </button>
     <div id="melee-pad" role="group" aria-label="近战触控" hidden>
-      <button id="btn-melee-dash" type="button" aria-label="一闪"><span>⚡</span><b>闪</b></button>
-      <button id="btn-slash" type="button" aria-label="轻点挥斩，长按松手释放绝技"><span>⚔️</span><b>斩</b><small id="slash-charge" aria-hidden="true" hidden></small></button>
+      <button id="btn-melee-dash" type="button" aria-label="一闪"><span>⚡</span><b id="melee-dash-title">闪</b><small id="melee-dash-count"></small></button>
+      <button id="btn-slash" type="button" aria-label="轻点挥斩，拖动瞄准，长按松手释放绝技"><span>⚔️</span><b>斩</b><small id="slash-charge" aria-hidden="true" hidden></small><i id="slash-aim" aria-hidden="true" hidden></i></button>
     </div>
     <button id="story-dialogue" type="button" aria-label="略过对白" hidden><strong></strong><span></span></button>
     <div id="announcement" role="status" hidden></div>

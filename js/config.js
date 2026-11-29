@@ -10,8 +10,8 @@ window.Katana = window.Katana || {};
     dashStep: 8, dashDamage: 26, parryDamage: 48, hitStop: .045
   };
   K.difficulties = {
-    ronin: { name: "浪人", health: 4, shields: 2, enemyHp: 1.38, enemySpeed: 1.12, tempo: 1.24, shieldDelay: 7.8 },
-    shura: { name: "修罗", health: 3, shields: 1, enemyHp: 1.78, enemySpeed: 1.24, tempo: 1.42 }
+    ronin: { name: "浪人", health: 4, shields: 2, enemyHp: 1.24, enemySpeed: 1.07, tempo: 1.15, shieldDelay: 6.8 },
+    shura: { name: "修罗", health: 3, shields: 1, enemyHp: 1.60, enemySpeed: 1.18, tempo: 1.32 }
   };
   K.heroes = {
     ronin_hero: {
@@ -129,15 +129,15 @@ window.Katana = window.Katana || {};
     thunder_drum: { hp: 108, speed: 94, r: 16, color: "#7f67d6", name: "雷鼓鬼" },
     musketeer: { hp: 66, speed: 102, r: 13, color: "#d45348", name: "铁炮足轻" },
     snow_fox: { hp: 82, speed: 124, r: 14, color: "#9ee2ff", name: "雪女妖狐" },
-    hime: { hp: 2050, speed: 120, r: 21, color: "#e56d97", name: "花伞鬼姬" },
-    miniboss: { hp: 3300, speed: 148, r: 23, color: "#7f5bd4", name: "雷切影将" },
-    boss: { hp: 5200, speed: 95, r: 31, color: "#e34f45", name: "赤鬼大将" },
-    sword_saint: { hp: 7200, speed: 112, r: 27, color: "#d9f1ff", name: "白银剑圣" },
-    crimson_moon: { hp: 8800, speed: 118, r: 29, color: "#ff4b72", name: "妖月神影" }
+    hime: { hp: 1880, speed: 120, r: 21, color: "#e56d97", name: "花伞鬼姬" },
+    miniboss: { hp: 2600, speed: 148, r: 23, color: "#7f5bd4", name: "雷切影将" },
+    boss: { hp: 4750, speed: 95, r: 31, color: "#e34f45", name: "赤鬼大将" },
+    sword_saint: { hp: 6600, speed: 112, r: 27, color: "#d9f1ff", name: "白银剑圣" },
+    crimson_moon: { hp: 8100, speed: 118, r: 29, color: "#ff4b72", name: "妖月神影" }
   };
   K.bossPhases = {
     hime: { name: "落樱鬼舞", speed: 1.22, guard: "paper_doll", color: "#ff95bb" },
-    miniboss: { name: "雷狱绝阵", speed: 1.22, guard: "thunder_drum", color: "#c59aff" },
+    miniboss: { name: "雷狱绝阵", speed: 1.22, guard: "thunder_drum", guards: 1, color: "#c59aff" },
     boss: { name: "血月鬼神", speed: 1.25, guard: "musketeer", color: "#ff6554" },
     sword_saint: { name: "剑圣极意", speed: 1.28, guard: "snow_fox", color: "#c2edff", final: "极寒终式" },
     crimson_moon: { name: "红月降世", speed: 1.25, color: "#ff4670", final: "月蚀绝灭" }
@@ -163,7 +163,7 @@ window.Katana = window.Katana || {};
     mage: { name: "妖术师", court: "雷雨院", tip: "横移避开法弹，趁施法间隙贴近。" },
     shadow_ninja: { name: "影忍", court: "雷雨院", tip: "一闪可以打断影忍的蓄势或突进。" },
     thunder_drum: { court: "雷雨院", tip: "见紫环即横向机动，离开落雷预警圈。" },
-    miniboss: { court: "雷雨院", tip: "横移躲过连冲，避开雷圈。雷狱绝阵时尽快清理雷鼓鬼。" },
+    miniboss: { court: "雷雨院", tip: "横移躲两段连冲，趁收刀反打。二阶段先打掉雷鼓鬼。" },
     musketeer: { court: "赤月阵", tip: "红线急闪时一闪，可打出 1.75× 伤害的完美狙反。" },
     boss: { court: "赤月阵", tip: "横移避开冲撞和赤焰波。血月鬼神时留一闪应对铁炮狙击。" },
     snow_fox: { court: "雪夜天守", tip: "触发暖炉，融掉周围的霜冻冰阵。" },
@@ -297,28 +297,28 @@ window.Katana = window.Katana || {};
     crimson_moon: { pre: "百鬼皆是吾影。红月未落，你以何刃斩吾？", post: "原来彼岸的尽头……也有天明。" }
   };
   K.cursedPacts = {
-    blood_oath: { name: "妖刀 · 修罗血刃", detail: "全伤害 +26%，护盾自然恢复延迟 +1.8 秒。" },
-    lone_edge: { name: "妖刀 · 孤影绝锋", detail: "一闪伤害 +45%，冷却 −12%，护盾上限 −1（至少保留 1）。" },
-    crimson_thirst: { name: "妖刀 · 狂月嗜斩", detail: "弹反额外 +12 剑意，移速 +10%，敌方弹幕速度 +15%。" },
-    frost_mirror: { name: "妖刀 · 寒镜心法", detail: "近战斩距与弹反半径 +12%，每关进场少 1 盾（最低 0）。" }
+    blood_oath: { name: "妖刀 · 修罗血刃", detail: "全伤+26%；自动回盾晚1.8秒" },
+    lone_edge: { name: "妖刀 · 孤影绝锋", detail: "一闪和奥义伤+45%；一闪冷却−12%；盾上限−1（至少1盾）" },
+    crimson_thirst: { name: "妖刀 · 狂月嗜斩", detail: "弹反多得12剑意；移速+10%，敌弹快15%" },
+    frost_mirror: { name: "妖刀 · 寒镜心法", detail: "近战斩距、弹反半径+12%；每关开场扣1盾" }
   };
   K.storyEvents = {
     smith: { name: "落难名匠", story: "断桥边，名匠举着裂了口的锤子问你，可有什么值得再锻一次？",
-      choices: [["请名匠重锻", "花 35 魂火，随机升阶一枚已学未满级秘籍。"], ["借石磨刀", "本局全伤害 +8%。"]] },
+      choices: [["请名匠重锻", "花35魂火，随机升1枚已学未满刀魂"], ["借石磨刀", "本局全伤+8%"]] },
     jizo: { name: "染血地藏", story: "石像脚下的血逆着坡流，渗进一把只剩刀柄的古刀。",
-      pact: "blood_oath", choices: [["握住刀柄"], ["诚心祭拜", "补满护盾，获得 25 剑意。"]] },
+      pact: "blood_oath", choices: [["握住刀柄"], ["诚心祭拜", "补满盾，剑意+25"]] },
     fox: { name: "妖狐赌局", story: "白狐叼着两枚骨骰，其中一枚里传来指甲抓挠的声音。",
-      choices: [["与狐掷骰", "各半机会。赢得 75 魂火和一次随机升阶，或立得 45 魂火并迎战双妖狐精英。"], ["谢绝赌局", "收下 20 魂火。"]] },
+      choices: [["与狐掷骰", "各半：75魂火+随机升1枚刀魂，或45魂火+两只精英妖狐伏击"], ["谢绝赌局", "魂火+20"]] },
     grave: { name: "无名剑冢", story: "荒坟上立着一把无铭旧剑，碑文只剩「孤身」二字。",
-      pact: "lone_edge", choices: [["拔出旧剑"], ["凭吊残碑", "获 1 次免费刷新和 30 剑意。"]] },
+      pact: "lone_edge", choices: [["拔出旧剑"], ["凭吊残碑", "免费刷新+1次，剑意+30"]] },
     tea: { name: "残灯茶寮", story: "纸门内茶汤尚热，守灯人请你在茶碗与灵符之间选一样。",
-      choices: [["饮一盏茶", "回复 1 格生命并补满护盾。"], ["取破月灵符", "抵挡本局下一次生命伤害，对致命伤同样有效。"]] },
+      choices: [["饮一盏茶", "回1格血，补满盾"], ["取破月灵符", "本局挡1次掉血，致命伤也能挡"]] },
     spirit: { name: "断刃武士魂", story: "残魂在断刃旁练习最后一招，听到脚步，他向你行了一礼。",
-      choices: [["接受试炼", "立得 40 魂火并随机升阶一本秘籍，本关增援一名金角精英。"], ["超度残魂", "得 25 魂火，剑意补满。"]] },
+      choices: [["接受试炼", "40魂火+随机升1枚刀魂，本关多1名精英"], ["超度残魂", "魂火+25，剑意补满"]] },
     altar: { name: "赤月祭坛", story: "倒扣的酒盏自行盛满红露，石坛下有什么正随着月相呼吸。",
-      pact: "crimson_thirst", choices: [["饮下妖月露"], ["斩碎祭坛", "得 35 魂火与 20 剑意。"]] },
+      pact: "crimson_thirst", choices: [["饮下妖月露"], ["斩碎祭坛", "魂火+35，剑意+20"]] },
     stele: { name: "雪夜古碑", story: "大雪遮住碑文，惟有一行刀诀在碑火中迟迟不化。",
-      pact: "frost_mirror", choices: [["拓下刀诀"], ["借碑火取暖", "回复 1 格生命并得 15 魂火。"]] }
+      pact: "frost_mirror", choices: [["拓下刀诀"], ["借碑火取暖", "回1格血，魂火+15"]] }
   };
   K.eliteAffixes = {
     swift: { label: "迅", color: "#71e7dd" },
@@ -333,55 +333,54 @@ window.Katana = window.Katana || {};
   };
   K.soulCards = {
     sakura_split: { slot: "blade", icon: "🌸", title: "樱散刃",
-      tiers: [1, 2, 3].map(n => `普攻分出 ${n} 路樱刃。一闪后首击樱刃穿透，伤害 +50%。`) },
+      tiers: [1, 2, 3].map(n => `普攻分${n}道樱刃；闪后首攻樱刃穿透、伤+50%`) },
     ember_blast: { slot: "blade", icon: "🔥", title: "爆炎矢", radius: [78, 92, 106], damage: [26, 38, 52],
       tiers: [[78, 26], [92, 38], [106, 52]].map(([r, d]) =>
-        `每第 3 次普攻若命中，或击杀时，引爆 ${r}px 火浪，造成 ${d} 伤并击退。近战火浪附加灼烧。`) },
+        `每第3次普攻命中、或杀敌时炸火浪：${r}px、${d}伤、击退，近战灼烧`) },
     soul_reap: { slot: "blade", icon: "💀", title: "追魂刃", damage: [36, 56, 78],
-      tiers: [36, 56, 78].map((n, i) => `普攻叠印，一闪引爆造成 ${n} 伤。${i === 2 ? "斩杀低于 25% 生命的带印非首领，返还 35% 剩余冷却。" : ""}`) },
+      tiers: [36, 56, 78].map((n, i) => `普攻叠印，一闪爆1印打${n}伤${i === 2 ? "；斩杀血量<25%的带印非首领，剩余冷却−35%" : ""}`) },
     flame_trail: { slot: "flash", icon: "🔥", title: "业火踏", damage: [10, 15, 21],
-      tiers: [10, 15, 21].map((n, i) => `一闪留下火道，每跳 ${n} 伤。${i === 2 ? "掠过燃敌引爆 95px 炽炎。" : ""}`) },
+      tiers: [10, 15, 21].map((n, i) => `一闪留火，每跳${n}伤${i === 2 ? "；闪过火道烧到的敌人再炸95px" : ""}`) },
     frost_step: { slot: "flash", icon: "❄", title: "寒霜步", radius: [115, 135, 155], time: [1, 1.35, 1.7], bonus: [.15, .25, .35],
-      tiers: ["冻结一闪沿途及落点 115px 内敌人 1 秒，承伤 +15%。",
-        "冻结一闪沿途及落点 135px 内敌人 1.35 秒，承伤 +25%。",
-        "冻结一闪沿途及落点 155px 内敌人 1.7 秒，承伤 +35%。"] },
+      tiers: [[115, 1, 15], [135, 1.35, 25], [155, 1.7, 35]].map(([r, t, b]) =>
+        `一闪冻周围${r}px敌人${t}秒，冻住多受${b}%伤（首领冻得更短）`) },
     shadow_petal: { slot: "flash", icon: "🎐", title: "追樱影", damage: [22, 26, 32], bonus: [.14, .22, .30],
       tiers: [[2, 22, 14], [3, 26, 22], [4, 32, 30]].map(([n, d, b]) =>
-        `一闪齐射 ${n} 枚追踪樱刃，每枚 ${d} 伤。1.6 秒内移速与射速 +${b}%。`) },
+        `一闪发${n}枚追踪樱刃，每枚${d}伤；1.6秒内移速、攻速和蓄力速度+${b}%`) },
     thunder_counter: { slot: "guard", icon: "⚡", title: "雷鸣见切", damage: [48, 64, 80], intent: [8, 12, 16],
       tiers: [[1, 48, 8], [2, 64, 12], [3, 80, 16]].map(([n, d, i]) =>
-        `弹反连锁落雷 ${n} 道，每道 ${d} 伤并眩晕 1 秒，额外获得 ${i} 剑意。`) },
+        `弹反落雷最多${n}道，每道${d}伤、晕1秒（首领0.55秒），剑意+${i}`) },
     aegis_parry: { slot: "guard", icon: "🛡", title: "不动明王",
-      tiers: ["每弹反 2 次补 1 格护盾。", "每次弹反补 1 格护盾。", "每次弹反补 1 格盾，满盾时额外获 24 剑意并震退 110px 内敌人。"] },
+      tiers: ["每弹反2次补1盾", "每次弹反补1盾", "弹反补1盾；已满盾则剑意+24，震退110px内敌人"] },
     chrono_guard: { slot: "guard", icon: "⏳", title: "见切缓时", radius: [5, 9, 13], time: [.55, .85, 1.15],
       tiers: [[5, .55], [9, .85], [13, 1.15]].map(([r, t]) =>
-        `弹反半径 +${r}px，成功后敌人与敌弹降至 45% 速度，持续 ${t} 秒。`) },
+        `弹反半径+${r}px；弹反后敌人、敌弹降到45%速度，持续${t}秒`) },
     vast_domain: { slot: "ult", icon: "🌕", title: "扩域极意", radius: [.18, .32, .46], damage: [.20, .38, .58],
-      tiers: [[18, 20], [32, 38], [46, 58]].map(([r, d]) => `奥义范围 +${r}%，奥义伤害 +${d}%。`) },
+      tiers: [[18, 20], [32, 38], [46, 58]].map(([r, d]) => `奥义范围+${r}%，伤+${d}%`) },
     echo_flash: { slot: "ult", icon: "🌀", title: "残响连闪", charges: [1, 1, 2], damage: [.55, .90, 1.30],
-      tiers: [[1, 55], [1, 90], [2, 130]].map(([n, d]) => `奥义额外返还 ${n} 层一闪充能，下次普通拔刀斩伤害 +${d}%。`) },
+      tiers: [[1, 55], [1, 90], [2, 130]].map(([n, d]) => `奥义返${n}层闪；下次普通一闪斩伤+${d}%`) },
     crimson_harvest: { slot: "ult", icon: "🩸", title: "血樱收割", kills: [4, 3, 2], intent: [18, 26, 35],
-      tiers: [[4, 18], [3, 26], [2, 35]].map(([n, i]) => `奥义立即补满盾，斩杀满 ${n} 敌时回复 1 格生命。苍、胧、岳另获 ${i} 剑意。`) },
-    rice: { icon: "🍙", title: "饭团休整", tiers: ["立即恢复 1 格生命。"] },
-    provisions: { icon: "🔥", title: "营地薪火", tiers: ["立即获得 20 魂火。"] },
-    matcha: { icon: "🍵", title: "玉露抹茶", tiers: ["立即补满护盾，获得 35 剑意。"] }
+      tiers: [[4, 18], [3, 26], [2, 35]].map(([n, i]) => `奥义补满盾，杀${n}敌回1格血；苍、胧、岳未拼刀另加${i}剑意`) },
+    rice: { icon: "🍙", title: "饭团休整", tiers: ["回1格血"] },
+    provisions: { icon: "🔥", title: "营地薪火", tiers: ["魂火+20"] },
+    matcha: { icon: "🍵", title: "玉露抹茶", tiers: ["补满盾，剑意+35"] }
   };
   K.synergies = {
-    icefire: { name: "冰火碎爆", souls: ["frost_step", "ember_blast"] },
-    thunderPetals: { name: "雷樱散舞", souls: ["sakura_split", "thunder_counter"] },
-    stillWater: { name: "止水必杀", souls: ["chrono_guard", "soul_reap"] },
-    shadowThunder: { name: "影雷齐鸣", souls: ["shadow_petal", "echo_flash"] },
-    shieldThunder: { name: "刚盾震雷", souls: ["aegis_parry", "thunder_counter"] },
-    emberPetals: { name: "绯焰花葬", souls: ["ember_blast", "crimson_harvest"] },
-    deepFrost: { name: "极寒崩架", souls: ["frost_step", "vast_domain"] },
-    echoSever: { name: "残影绝斩", souls: ["soul_reap", "echo_flash"] }
+    icefire: { name: "冰火碎爆 · 闪斩或击杀冻敌，炸145px打72伤", souls: ["frost_step", "ember_blast"] },
+    thunderPetals: { name: "雷樱散舞 · 弹反多发5枚追踪樱刃，每枚24伤", souls: ["sakura_split", "thunder_counter"] },
+    stillWater: { name: "止水必杀 · 缓时内非奥义伤+40%，一闪斩杀线+8个百分点", souls: ["chrono_guard", "soul_reap"] },
+    shadowThunder: { name: "影雷齐鸣 · 奥义及下次普通闪沿路落雷3次，每次48px打46伤", souls: ["shadow_petal", "echo_flash"] },
+    shieldThunder: { name: "刚盾震雷 · 补满盾或满盾弹反，175px内击退、55伤、晕1秒（首领0.55秒）", souls: ["aegis_parry", "thunder_counter"] },
+    emberPetals: { name: "绯焰花葬 · 爆炎火浪杀敌减0.35秒闪冷却，发2枚24伤灼烧樱刃", souls: ["ember_blast", "crimson_harvest"] },
+    deepFrost: { name: "极寒崩架 · 寒霜步多冻0.45秒，对冻圈内敌打28体干", souls: ["frost_step", "vast_domain"] },
+    echoSever: { name: "残影绝斩 · 奥义后首闪斩中带印敌，0.18秒后追加55伤、30体干", souls: ["soul_reap", "echo_flash"] }
   };
   K.styleRanks = [
-    { name: "凡", grade: "D", points: 0, damage: 1, intent: 1 },
-    { name: "刃", grade: "C", points: 25, damage: 1, intent: 1 },
-    { name: "影", grade: "B", points: 60, damage: 1.06, intent: 1 },
-    { name: "鬼", grade: "A", points: 105, damage: 1.10, intent: 1.10 },
-    { name: "极", grade: "S", points: 155, damage: 1.15, intent: 1.15 }
+    { name: "凡", grade: "D", bonus: "蓄势", points: 0, damage: 1, intent: 1 },
+    { name: "刃", grade: "C", bonus: "连斩", points: 25, damage: 1, intent: 1 },
+    { name: "影", grade: "B", bonus: "伤+6%", points: 60, damage: 1.06, intent: 1 },
+    { name: "鬼", grade: "A", bonus: "伤意+10%", points: 105, damage: 1.10, intent: 1.10 },
+    { name: "极", grade: "S", bonus: "伤意+15%", points: 155, damage: 1.15, intent: 1.15 }
   ];
   K.bossPosture = { hime: 140, miniboss: 165, boss: 195, sword_saint: 220, crimson_moon: 250 };
   K.rerollCost = 25;
