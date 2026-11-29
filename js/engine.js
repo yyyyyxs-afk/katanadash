@@ -62,7 +62,7 @@
   const cleavableShots = new Set(["orb", "shard", "frost_orb", "homing"]);
   const bossControlScale = enemy => K.bossPhases[enemy.type] ? .55 : 1;
   const talismanEffects = new Set(["yin_yang", "talisman_strike", "talisman_burst"]);
-  const bladeEffects = new Set(["weapon_arc", "blade_wave", "dash_mirror", "blind_ultimate", "rend_cross",
+  const bladeEffects = new Set(["weapon_arc", "blade_wave", "charge_wave", "charge_cross", "dash_mirror", "blind_ultimate", "rend_cross",
     ...talismanEffects]);
   const isDashEffect = type => type.startsWith("dash_") || type.startsWith("iai_") ||
     type.startsWith("dimension_") || type.startsWith("magma_") ||
@@ -118,6 +118,8 @@
         stride: 0, moving: false, trailTimer: 0, struck: new Set(), frostStruck: new Set(), iceStruck: new Set(), executed: new Set(), echoDash: false,
         dashBuffer: 0, dashRecover: 0, dashTrail: 0, ultimateDash: false, dashStartX: 0, dashStartY: 0,
         aim: 0, attackAnim: 0, handFlip: 1, comboStep: 0, comboTimer: 0, dashParried: 0, windstep: 0,
+        charging: false, chargeTime: 0, chargeReady: false, chargeAim: 0, dashReleaseAim: null, lightBuffer: [],
+        chargeStance: 0, stanceCharge: false, chargeDash: 0, carryCharge: false, retainCharge: 0, chargeComboCooldown: 0,
         scarf: Array.from({ length: 5 }, (_, i) => ({ x: -8 * (i + 1), y: -5 }))
       };
       this.camera = { x: -K.view.w / 2, y: -K.view.h / 2 };
@@ -246,14 +248,29 @@
       const shadow = this.shadowTimer > 0 ? C.shadow_petal.bonus[this.soulLevel("shadow_petal") - 1] : 0;
       return (1 + shadow) * (this.swiftTimer > 0 ? 1.25 : 1);
     }
+    get attackTempo() { return (1 + .07 * this.forges.haste) * this.tempoBoost * (this.warmTimer ? 1.2 : 1); }
+    get chargeProgress() {
+      const p = this.player;
+      return p.chargeReady ? 1 : p.charging ? Math.min(1, p.chargeTime / this.chargeDuration) : 0;
+    }
+    get chargeDuration() {
+      return K.weapons[this.weapon].charge / (this.attackTempo * (this.player.stanceCharge ? 1.28 : 1));
+    }
+    get chargeReadout() {
+      const total = this.chargeDuration;
+      const seconds = time => time.toFixed(2).replace(/0$/, "") + "s";
+      return seconds(Math.min(this.player.chargeTime, total)) + " / " + seconds(total);
+    }
     get enemyTimeScale() { return this.chronoTimer ? .45 : this.bulletTime ? .48 : 1; }
     get parryRadius() { return (26 + this.hero.parryBonus + this.parryBonus + chronoReach[this.soulLevel("chrono_guard")]) * this.frostReach; }
     get frostReach() { return this.pacts.has("frost_mirror") ? 1.12 : 1; }
     get bossEntrance() { return this.bossIntro || this.bossWarning; }
     get bossMusic() { return Boolean(this.boss && this.boss.hp); }
     get finalBossDown() { return !this.endless && this.wave === K.waves.length && this.boss && !this.boss.hp; }
+    get battleEnding() { return this.phase !== "battle" || this.objectiveTimer || this.finalBossDown; }
 
     beginWave(awakening = false) {
+      this.cancelCharge();
       this.phase = "battle";
       this.wave++;
       this.bossIntro = this.bossWarning = null;
@@ -481,9 +498,12 @@
     }
 
     hitTotems(origin, radius, amount, quiet = false, useStillWater = true) {
+      if (this.battleEnding) return;
       for (const totem of this.totems) {
-        if (totem.hp > 0 && K.dist(origin, totem) <= radius + totem.r &&
-            A.trace(origin.x, origin.y, totem.x, totem.y) === 1) this.damageTotem(totem, amount, quiet, useStillWater);
+        if (totem.hp <= 0 || K.dist(origin, totem) > radius + totem.r ||
+            A.trace(origin.x, origin.y, totem.x, totem.y) < 1) continue;
+        this.damageTotem(totem, amount, quiet, useStillWater);
+        if (this.battleEnding) return;
       }
     }
 
@@ -508,6 +528,7 @@
         return;
       }
       const purge = this.waveMode === "seal_break";
+      this.cancelCharge();
       this.objectiveTimer = purge ? .49 : .6;
       this.flash = .26;
       this.shake = Math.max(this.shake, 12);
@@ -892,6 +913,13 @@
     dash(mx, my, aim = null) {
       const p = this.player;
       if (this.phase !== "battle" || this.objectiveTimer || this.bossEntrance || p.dash > 0 || !p.charges || this.ultimateQueue.length) return false;
+      const carry = this.intent < 100 && p.chargeReady && !p.retainCharge;
+      if (carry) {
+        p.carryCharge = true;
+        p.chargeTime = p.chargeStance = 0;
+        p.stanceCharge = false;
+        p.lightBuffer.length = 0;
+      } else this.cancelCharge();
       const length = Math.hypot(mx, my);
       p.face = length ? Math.atan2(my, mx) : p.face;
       p.dx = Math.cos(p.face);
@@ -912,6 +940,7 @@
         return true;
       }
       this.startDash();
+      if (K.weapons[this.weapon].melee) p.chargeDash = 1;
       p.echoDash = this.echoDamage > 1;
       if (p.echoDash && this.activeSynergies.has("shadowThunder")) this.shadowThunder(p, p.dashEndX, p.dashEndY, false);
       p.drawScale = this.echoDamage * (this.pacts.has("lone_edge") ? 1.45 : 1);
@@ -966,11 +995,11 @@
       }
     }
 
-    gainIntent(amount, fixed = false, extra = 0, exact = false) {
+    gainIntent(amount, fixed = false, extra = 0, exact = false, ranked = true) {
       const previous = this.intent;
       const gain = fixed ? amount : amount * this.hero.intentBonus;
       const earned = exact ? amount : (gain + extra) * this.resonanceBonus.intent * (this.bloodAltar ? 1.25 : 1);
-      this.intent = Math.min(100, previous + earned * styleRanks[this.styleRank].intent);
+      this.intent = Math.min(100, previous + earned * (ranked ? styleRanks[this.styleRank].intent : 1));
       this.intentIdle = 0;
       if (previous < 100 && this.intent === 100) {
         const p = this.player;
@@ -1307,7 +1336,7 @@
     }
 
     attackInterval(w) {
-      return w.interval / ((1 + .07 * this.forges.haste) * this.tempoBoost * (this.warmTimer ? 1.2 : 1));
+      return w.interval / this.attackTempo;
     }
 
     splitBlades(aim, speed, damage, range) {
@@ -1319,6 +1348,121 @@
       }
       if (critical) this.effect("draw_glint", p.x, p.y - 10, .22, 18, "#ff9fc6", aim);
       p.burst = 0;
+    }
+
+    beginCharge() {
+      const p = this.player;
+      if (!K.weapons[this.weapon].melee || this.phase !== "battle" || this.objectiveTimer ||
+          this.bossEntrance || this.finalBossDown || p.dash || this.ultimateQueue.length || p.charging) return false;
+      p.charging = true;
+      p.chargeAim = p.face;
+      p.stanceCharge = !p.retainCharge && p.chargeStance > 1e-8;
+      return true;
+    }
+
+    cancelCharge() {
+      const p = this.player;
+      p.charging = p.chargeReady = p.stanceCharge = p.carryCharge = false;
+      p.chargeTime = p.chargeStance = p.chargeDash = p.retainCharge = 0;
+      p.dashReleaseAim = null;
+      p.lightBuffer.length = 0;
+    }
+
+    updateCharge(dt, input) {
+      const p = this.player;
+      if (!p.charging) return;
+      p.chargeAim = input.aim ?? (input.x || input.y ? Math.atan2(input.y, input.x) : p.face);
+      if (p.chargeReady) return;
+      p.chargeTime += dt;
+      if (p.chargeTime + 1e-8 >= this.chargeDuration) {
+        p.chargeReady = true;
+        const aim = p.chargeAim;
+        this.effect("draw_glint", p.x + Math.cos(aim) * 22, p.y + Math.sin(aim) * 22 - 8, .28, 30, "#fff9dd", aim);
+        K.audio.play("charge_ready");
+      }
+    }
+
+    meleeAim() {
+      const p = this.player;
+      const camera = this.camera;
+      const visible = body => body.x >= camera.x && body.x <= camera.x + K.view.w &&
+        body.y >= camera.y && body.y <= camera.y + K.view.h && A.trace(p.x, p.y, body.x, body.y) === 1;
+      let target = this.target(p, visible, isCurseLantern);
+      let nearest = target ? K.dist(p, target) : Infinity;
+      for (const shot of this.shots) {
+        if (!shot.live || !shot.hostile || (p.x - shot.x) * shot.vx + (p.y - shot.y) * shot.vy <= 0) continue;
+        const distance = K.dist(p, shot);
+        if (distance >= nearest || !visible(shot)) continue;
+        nearest = distance;
+        target = shot;
+      }
+      return target ? angle(p, target) : p.face;
+    }
+
+    releaseCharge(aim, dashQueued = false) {
+      const p = this.player;
+      if (!p.charging) return;
+      if (dashQueued && p.chargeReady && !p.carryCharge && !p.retainCharge) {
+        p.dashReleaseAim = aim;
+        return;
+      }
+      p.charging = false;
+      if (p.carryCharge) return;
+      const w = K.weapons[this.weapon];
+      const ready = p.chargeReady;
+      const combo = p.retainCharge > 0 && p.chargeComboCooldown <= 1e-8;
+      p.chargeReady = p.stanceCharge = false;
+      p.retainCharge = 0;
+      p.chargeTime = 0;
+      if (ready) {
+        p.lightBuffer.length = 0;
+        if (combo) {
+          p.chargeComboCooldown = 5;
+          this.effect("text", p.x, p.y - 46, .85, 0, "#fff0ad", 0, "闪蓄合击!");
+        }
+        this.chargedBlade(aim, w, combo ? 1.12 : 1);
+        if (combo) this.gainStyle(12);
+      } else if (!p.fire && !p.lightBuffer.length) this.swingBlade(aim, w);
+      else if (p.fire <= .10 + 1e-8 && p.lightBuffer.length < 2) p.lightBuffer.push(aim);
+    }
+
+    updateChargeWindows(dt) {
+      const p = this.player;
+      p.chargeStance = Math.max(0, p.chargeStance - dt);
+      p.chargeComboCooldown = Math.max(0, p.chargeComboCooldown - dt);
+      if (p.retainCharge > 0) {
+        p.retainCharge = p.retainCharge <= dt + 1e-8 ? 0 : p.retainCharge - dt;
+        if (!p.retainCharge) this.cancelCharge();
+      }
+    }
+
+    cutShots(inReach, w, charged = false) {
+      let intent = 0;
+      let cut = false;
+      let sniper = false;
+      for (const shot of this.shots) {
+        if (!shot.live || !shot.hostile || (!charged && !cleavableShots.has(shot.type)) || !inReach(shot)) continue;
+        shot.live = false;
+        cut = true;
+        if (!shot.noIntent) intent += w.parryIntent;
+        this.effect("spark", shot.x, shot.y, .26, 23, "#ffdd91");
+        if (shot.type === "bullet") {
+          sniper = true;
+          this.effect("text", shot.x, shot.y - 25, .82, 0, "#fff0bb", 0, "破弹绝斩!");
+        }
+      }
+      if (intent) this.gainIntent(Math.min(15, intent), true, 0, true, false);
+      if (cut) K.audio.play("blade_parry");
+      if (sniper) K.audio.play("charge_break");
+    }
+
+    bladeArc(origin, aim, range, halfArc, color, duration) {
+      const slash = this.effect("weapon_arc", origin.x, origin.y, duration, range, color, aim);
+      slash.halfArc = halfArc;
+      slash.side = this.player.handFlip;
+      return (body, padding = 0) => K.dist(origin, body) <= range + padding &&
+        Math.abs(angleDelta(aim, angle(origin, body))) <= halfArc &&
+        A.trace(origin.x, origin.y, body.x, body.y) === 1;
     }
 
     swingBlade(aim, w) {
@@ -1339,55 +1483,127 @@
         p.comboTimer = 1.1;
       }
       p.fire = this.attackInterval(w);
-      const slash = this.effect("weapon_arc", p.x, p.y, w.swing, range, color, aim);
-      slash.halfArc = halfArc;
-      slash.side = p.handFlip;
+      const inArc = this.bladeArc(p, aim, range, halfArc, color, w.swing);
       K.audio.play(w.sound);
-      const inArc = (body, padding = 0) => K.dist(p, body) <= range + padding &&
-        Math.abs(angleDelta(aim, angle(p, body))) <= halfArc && A.trace(p.x, p.y, body.x, body.y) === 1;
-      if (weapon === "nodachi" || finisher) {
-        for (const shot of this.shots) {
-          if (!shot.live || !shot.hostile || !cleavableShots.has(shot.type) || !inArc(shot)) continue;
-          shot.live = false;
-          if (!shot.noIntent) this.gainIntent((finisher ? 3 : 5) + (this.pacts.has("crimson_thirst") ? 12 : 0), true, 0, true);
-          this.effect("spark", shot.x, shot.y, .26, 23, "#ffdd91");
-          K.audio.play("blade_parry");
+      this.cutShots(inArc, w);
+      if (!this.bladeStrike(p, aim, inArc, amount, range)) return;
+      if (finisher) this.bladeWave(p, aim, 360, 14, 42 * this.damageScale, color, null, weapon);
+    }
+
+    chargedBlade(aim, w, comboScale = 1) {
+      const p = this.player;
+      const weapon = this.weapon;
+      const dx = Math.cos(aim), dy = Math.sin(aim);
+      const reach = this.frostReach;
+      p.aim = p.face = aim;
+      p.attackAnim = 1;
+      p.handFlip *= -1;
+      p.fire = this.attackInterval(w);
+      this.shake = Math.max(this.shake, 10);
+      K.audio.play("charge_release");
+      let inReach, range, damage, posture, hits = 1;
+      if (weapon === "katana") {
+        A.move(p, dx * 36, dy * 36);
+        const inArc = this.bladeArc(p, aim, 160 * reach, 75 * Math.PI / 180, "#fff3cc", .36);
+        range = 520 * reach;
+        const length = range * A.trace(p.x, p.y, p.x + dx * range, p.y + dy * range, 0, true);
+        const width = 27;
+        this.effect("charge_wave", p.x, p.y, .42, length, "#ffe3a0", aim).width = width;
+        inReach = (body, padding = 0) => {
+          const x = body.x - p.x, y = body.y - p.y;
+          const along = x * dx + y * dy;
+          return inArc(body, padding) || (along >= 0 && along <= length + padding &&
+            Math.abs(x * dy - y * dx) <= width + padding && A.trace(p.x, p.y, body.x, body.y, 0, true) === 1);
+        };
+        damage = 145;
+        posture = 40;
+      } else if (weapon === "nodachi") {
+        range = 215 * reach;
+        inReach = this.bladeArc(p, aim, range, Math.PI, "#ffdb89", .45);
+        damage = 175;
+        posture = 48;
+      } else {
+        const startX = p.x, startY = p.y;
+        const distance = A.dashDistance(p, dx, dy, 115, 0);
+        p.x += dx * distance;
+        p.y += dy * distance;
+        p.inv = Math.max(p.inv, .24);
+        p.windstep = 1.2;
+        range = 118 * reach;
+        hits = 5;
+        for (let i = 0; i < hits; i++) {
+          const along = distance * i / (hits - 1);
+          this.effect("charge_cross", startX + dx * along, startY + dy * along,
+            .22 + i * .036, range * (.43 + i * .11), "#ff618a", aim + i * .29);
         }
+        inReach = (body, padding = 0) => {
+          const along = K.clamp((body.x - startX) * dx + (body.y - startY) * dy, 0, distance);
+          const x = startX + dx * along, y = startY + dy * along;
+          return Math.hypot(body.x - x, body.y - y) <= range + padding && A.trace(x, y, body.x, body.y) === 1;
+        };
+        damage = 33;
+        posture = 38;
       }
+      this.cutShots(inReach, w, true);
+      this.bladeStrike(p, aim, inReach, damage * this.damageScale * comboScale, range, posture, hits);
+    }
+
+    bladeStrike(origin, aim, inReach, amount, range, posture = 0, hits = 1) {
+      const weapon = this.weapon;
+      const boss = this.boss;
+      const interrupted = () => this.battleEnding || (boss && !boss.hp);
+      let danceRefund = hits > 1;
       let impact = null;
       for (const body of [...this.enemies, ...this.totems]) {
-        if (body.hp <= 0 || !inArc(body, body.r)) continue;
-        if (this.meleeHit(body, amount, p, weapon)) impact ??= body;
-        if (this.objectiveTimer) return;
+        if (body.hp <= 0 || !inReach(body, body.r)) continue;
+        if (hits > 1 && !body.totem) {
+          body.rend = 0;
+          this.effect("rend_cross", body.x, body.y, .31, body.r + 20, "#ff618a");
+        }
+        for (let i = 0; i < hits && body.hp > 0; i++) {
+          if (this.meleeHit(body, amount, origin, weapon, posture, i === hits - 1)) {
+            impact ??= body;
+            if (danceRefund) {
+              this.refundDash(.45);
+              danceRefund = false;
+            }
+          }
+          if (interrupted()) return false;
+        }
       }
       for (const prop of this.props) {
-        if (!prop.alive || !inArc(prop, prop.r)) continue;
-        this.activate(prop, false, amount * this.styleDamage * this.stillWaterScale, aim);
-        if (this.phase !== "battle" || this.objectiveTimer) return;
+        if (!prop.alive || !inReach(prop, prop.r)) continue;
+        const hp = prop.hp;
+        this.activate(prop, false, amount * hits * this.styleDamage * this.stillWaterScale, aim);
+        if (danceRefund && prop.hp < hp) {
+          this.refundDash(.45);
+          danceRefund = false;
+        }
+        if (interrupted()) return false;
         impact ??= prop;
       }
       if (this.soulLevel("ember_blast") && ++this.emberShots % 3 === 0 && impact) {
         this.emberBurst({ x: impact.x, y: impact.y }, "melee");
-        if (this.objectiveTimer) return;
+        if (interrupted()) return false;
       }
-      this.splitBlades(aim, 680, amount, range);
-      if (finisher) this.bladeWave(p, aim, 360, 14, 42 * this.damageScale, color, null, weapon);
+      this.splitBlades(aim, 680, amount * hits, range);
+      return true;
     }
 
-    meleeHit(body, amount, origin, weapon) {
+    meleeHit(body, amount, origin, weapon, chargedPosture = 0, lastHit = true) {
       if (body.type === "shield_oni") {
         const front = Math.cos(angleDelta(body.face, angle(body, origin)));
-        if (front >= shieldFront && weapon === "nodachi") {
-          body.stun = Math.max(body.stun, .45);
+        if (weapon === "nodachi" && (chargedPosture || front >= shieldFront)) {
+          body.stun = Math.max(body.stun, chargedPosture ? .7 : .45);
           body.stage = "idle";
-        } else if (front >= shieldFront && !body.stun) {
+        } else if (!chargedPosture && front >= shieldFront && !body.stun) {
           this.effect("ricochet", body.x, body.y, .18, 21, "#fff9e8", angle(body, origin));
           K.audio.play("clang");
           return false;
         }
-        if (front <= -shieldFront) amount = this.backstab(body, amount);
+        if (!chargedPosture && front <= -shieldFront) amount = this.backstab(body, amount);
       }
-      if (weapon === "wakizashi" && !body.totem && ++body.rend === 3) {
+      if (!chargedPosture && weapon === "wakizashi" && !body.totem && ++body.rend === 3) {
         body.rend = 0;
         amount += 46 * this.damageScale;
         const p = this.player;
@@ -1398,14 +1614,18 @@
         }
         this.effect("rend_cross", body.x, body.y, .31, body.r + 20, "#ff618a");
       }
-      if (!body.totem) {
+      if (!body.totem && lastHit) {
         this.gainIntent(1.4);
         if (!K.bossPhases[body.type]) body.stun = Math.max(body.stun, .1);
       }
-      const posture = weapon === "nodachi" ? 18 : weapon === "katana" ? 12 : 10;
-      this.damage(body, amount, origin, K.bossPhases[body.type] ? 0 : weapon === "nodachi" ? 220 : 160,
-        "melee_hit", null, posture);
-      if (!body.totem && body.hp > 0 && this.soulLevel("soul_reap")) body.marks = Math.min(3, body.marks + 1);
+      const posture = chargedPosture || (weapon === "nodachi" ? 18 : weapon === "katana" ? 12 : 10);
+      const sweep = chargedPosture && weapon === "nodachi";
+      const force = !lastHit || sweep || K.bossPhases[body.type] ? 0 : weapon === "nodachi" ? 220 : 160;
+      this.damage(body, amount, origin, force, "melee_hit", null, lastHit ? posture : 0);
+      if (lastHit && !body.totem && body.hp > 0) {
+        if (sweep && !K.bossPhases[body.type]) this.pushEnemy(body, origin, 440, false);
+        if (this.soulLevel("soul_reap")) body.marks = Math.min(3, body.marks + 1);
+      }
       return true;
     }
 
@@ -1441,6 +1661,7 @@
       this.souls += 2;
       this.gainStyle(18);
       if (cast) return;
+      if (p.chargeDash) p.chargeDash = 2;
       if (this.heroId === "blind_master" && p.dash) {
         if (!shot.noIntent) p.dashParried = 1;
         else if (!p.dashParried) p.dashParried = -1;
@@ -1559,7 +1780,10 @@
       this.clashes++;
       this.refundDash(this.dashCooldown * .5);
       if (cast) cast.clashed = true;
-      else this.gainIntent(18, true, 0, true);
+      else {
+        if (p.chargeDash) p.chargeDash = 2;
+        this.gainIntent(18, true, 0, true);
+      }
       this.gainStyle(34);
       this.stop = Math.max(this.stop, .065);
       this.shake = Math.max(this.shake, 11);
@@ -1773,7 +1997,7 @@
       this.effect("flame_wave", e.x, e.y, .46, 95, "#ffb360");
     }
 
-    updatePlayer(dt, input) {
+    updatePlayer(dt, input, battleStep = dt) {
       const p = this.player;
       const w = K.weapons[this.weapon];
       p.windstep = Math.max(0, p.windstep - dt);
@@ -1801,6 +2025,13 @@
         if (!p.comboTimer) p.comboStep = 0;
       }
       if (this.bufferedDash(input)) return true;
+      if (p.dashReleaseAim !== null) {
+        const aim = p.dashReleaseAim;
+        p.dashReleaseAim = null;
+        this.releaseCharge(aim);
+        if (this.battleEnding) return true;
+      }
+      if (w.melee) this.updateCharge(battleStep, input);
       p.moving = Boolean(input.x || input.y);
       if (p.dash > 0) {
         const startX = p.x, startY = p.y;
@@ -1872,6 +2103,14 @@
           }
           this.finishDraw();
           if (this.objectiveTimer) return true;
+          if (p.chargeDash && !this.finalBossDown) {
+            p.chargeStance = p.chargeDash === 2 ? 1.10 : .75;
+            p.chargeDash = 0;
+            if (p.carryCharge) {
+              p.carryCharge = false;
+              p.retainCharge = .55;
+            }
+          }
           if (this.bufferedDash(input)) return true;
         }
       } else if (p.moving) {
@@ -1882,16 +2121,14 @@
         const poisoned = this.poisonZones.some(zone => this.inGroundRange(zone, p, zone.radius));
         const speed = R.speed * (this.hero.speedMul ?? this.hero.speedScale) * (1 + .04 * this.forges.agility) * this.tempoBoost *
           (this.trial ? this.trial.affix.speed : 1) * (chilled ? .65 : 1) * (cursed ? .78 : 1) *
-          (poisoned ? .82 : 1) * (p.windstep ? 1.14 : 1) * (this.pacts.has("crimson_thirst") ? 1.1 : 1);
+          (poisoned ? .82 : 1) * (p.windstep ? 1.14 : 1) * (this.pacts.has("crimson_thirst") ? 1.1 : 1) *
+          (p.chargeTime > .14 ? .65 : 1);
         A.move(p, input.x * speed * dt, input.y * speed * dt);
       }
       this.updateScarf(dt);
       this.lockTarget(input.aim);
       if (w.melee) {
-        if (!p.dash && !p.fire && (this.lockedTarget || input.fire)) {
-          const aim = input.aim ?? (this.lockedTarget ? angle(p, this.lockedTarget) : p.face);
-          this.swingBlade(aim, w);
-        }
+        if (!p.dash && !p.fire && p.lightBuffer.length) this.swingBlade(p.lightBuffer.shift(), w);
       } else if (this.lockedTarget && !p.fire && !p.reload) this.shoot();
       return false;
     }
@@ -1929,7 +2166,10 @@
       }
       this.waveDamaged = true;
       if (p.shield && (!pierceShield || this.talismanGuard)) p.shield--;
-      else p.hp--;
+      else {
+        p.hp--;
+        this.cancelCharge();
+      }
       p.inv = R.invulnerability;
       p.shieldTimer = 0;
       this.intent = Math.max(0, this.intent - 25);
@@ -2078,6 +2318,7 @@
     }
 
     blast(origin, radius, damage, force, color, source = "player", ember = false) {
+      if (this.battleEnding) return;
       this.effect("ring", origin.x, origin.y, .47, radius, color);
       this.effect("spark", origin.x, origin.y, .51, radius, color);
       this.shake = Math.max(this.shake, radius * .09);
@@ -2087,16 +2328,15 @@
         if (e.type === "shield_oni") e.stun = Math.max(e.stun, 1.2);
         if (source === "melee") this.applyBurn(e, damage * .18);
         this.damage(e, damage, origin, force, source);
+        if (this.battleEnding) return;
         if (ember && !e.hp && this.activeSynergies.has("emberPetals")) {
           this.refundDash(.35);
-          if (!this.objectiveTimer) {
-            this.seekPetals(e, 2, 24 * this.damageScale, "#ff794c", source === "quiet_ultimate", true);
-          }
+          this.seekPetals(e, 2, 24 * this.damageScale, "#ff794c", source === "quiet_ultimate", true);
         }
-        if (this.objectiveTimer) return;
       }
       if (source !== "enemy") this.hitTotems(origin, radius, damage * (source === "prop" ? this.resonanceBonus.damage : 1),
         source === "ultimate" || source === "quiet_ultimate", source !== "ultimate");
+      if (this.battleEnding) return;
       if (source === "enemy" && K.dist(origin, this.player) <= radius + this.player.r) this.hurt();
       K.audio.play("blast");
     }
@@ -2106,7 +2346,7 @@
     }
 
     activate(prop, dash = false, damage = dash ? R.dashDamage * this.damageScale : 0, swing = null, noIntent = false) {
-      if (!prop.alive || this.objectiveTimer || this.phase !== "battle") return;
+      if (!prop.alive || this.battleEnding) return;
       if (prop.type === "barrel") {
         prop.hp -= damage;
         if (dash || prop.hp <= 0) {
@@ -2129,6 +2369,7 @@
         if (prop.type === "cursed_urn") {
           this.poisonZones.push({ x: prop.x, y: prop.y, radius: 84, life: 4.5 });
           this.blast(prop, 95, 55 * this.damageGift, 320, "#a0d55a", noIntent ? "quiet_ultimate" : "prop");
+          if (this.battleEnding) return;
           if (this.inGroundRange(prop, this.player, 95 + this.player.r) && !this.player.dash) this.hurt();
           K.audio.play("curse_burst");
         } else {
@@ -2162,9 +2403,12 @@
           this.frostZones = this.frostZones.filter(zone => K.dist(prop, zone) > radius + zone.radius);
           this.zones = this.zones.filter(zone => zone.type !== "frost_strike" || K.dist(prop, zone) > radius);
           for (const e of this.enemies) {
-            if (e.hp > 0 && K.dist(prop, e) <= radius) this.damage(e, 45 * this.damageGift, prop, 490, source);
+            if (e.hp <= 0 || K.dist(prop, e) > radius) continue;
+            this.damage(e, 45 * this.damageGift, prop, 490, source);
+            if (this.battleEnding) return;
           }
           this.hitTotems(prop, radius, 45 * this.resonanceBonus.damage * this.damageGift, noIntent);
+          if (this.battleEnding) return;
           this.warmTimer = 4;
           this.effect("flame_wave", prop.x, prop.y, .55, radius, "#ffb16d");
           this.effect("text", this.player.x, this.player.y - 36, 1, 0, "#ffcc90", 0, "炽火暖身");
@@ -2180,8 +2424,10 @@
             if (e.hp <= 0 || K.dist(prop, e) > radius) continue;
             e.stun = Math.max(e.stun, 1.1 * bossControlScale(e));
             this.damage(e, 38 * this.damageGift, prop, 620, source);
+            if (this.battleEnding) return;
           }
           this.hitTotems(prop, radius, 38 * this.resonanceBonus.damage * this.damageGift, noIntent);
+          if (this.battleEnding) return;
           this.effect("sakura_gale", prop.x, prop.y, .58, radius, "#ffa3be");
           K.audio.play("gale");
           return;
@@ -2201,15 +2447,15 @@
             if (e.hp <= 0 || K.segmentDistance(prop.x, prop.y, paired.x, paired.y, e.x, e.y) > 28) continue;
             e.stun = Math.max(e.stun, 1.2 * bossControlScale(e));
             this.damage(e, 55 * this.damageGift, prop, 0, source);
+            if (this.battleEnding) return;
           }
           for (const t of this.totems) {
-            if (t.hp > 0 && K.segmentDistance(prop.x, prop.y, paired.x, paired.y, t.x, t.y) <= 28 + t.r) {
-              this.damage(t, 55 * this.damageGift, prop, 0, source);
-            }
+            if (t.hp <= 0 || K.segmentDistance(prop.x, prop.y, paired.x, paired.y, t.x, t.y) > 28 + t.r) continue;
+            this.damage(t, 55 * this.damageGift, prop, 0, source);
+            if (this.battleEnding) return;
           }
           K.audio.play("chain");
         }
-        if (this.objectiveTimer) return;
         const living = [...this.enemies, ...this.totems].filter(e => e.hp > 0);
         const clustered = living.map(e => ({
           e, density: living.filter(other => K.dist(e, other) < 112).length
@@ -2583,6 +2829,7 @@
         this.boss = e;
         K.audio.music(true, true, this.stageIndex);
         if (!this.bossIntroPlayed) {
+          this.cancelCharge();
           this.bossIntroPlayed = true;
           this.bossWarning = null;
           this.player.dashBuffer = 0;
@@ -3316,6 +3563,7 @@
 
     finish(result) {
       if (this.phase !== "battle") return;
+      this.cancelCharge();
       this.phase = result;
       this.bossIntro = this.bossWarning = null;
       this.totems.length = this.guards.length = 0;
@@ -3402,6 +3650,7 @@
       // Only the boss's own spawn clock can run during the warning.
       const warning = this.bossWarning || this.spawns.find(spawn => K.bossIntros[spawn.type] && spawn.delay <= dt);
       if (!warning) return false;
+      if (!this.bossWarning) this.cancelCharge();
       this.bossWarning = warning;
       this.player.dashBuffer = 0;
       warning.delay -= dt;
@@ -3456,6 +3705,7 @@
         return;
       }
       const battleStep = dt;
+      if (K.weapons[this.weapon].melee) this.updateChargeWindows(battleStep);
       const slow = Math.min(this.slowMo, dt);
       this.slowMo = Math.max(0, this.slowMo - dt);
       this.bulletTime = Math.max(0, this.bulletTime - dt);
@@ -3480,6 +3730,7 @@
       this.iaiStop -= frozen;
       const active = dt - frozen;
       const worldTime = dt - slow + slow * .28;
+      if (input.dash && p.charging && !p.chargeReady) this.cancelCharge();
       p.dashBuffer = input.dash ? .12 : Math.max(0, p.dashBuffer - worldTime);
       this.time += worldTime;
       this.intentIdle += worldTime;
@@ -3495,7 +3746,7 @@
       this.updateStyle(battleStep);
       this.updatePosture(battleStep);
       const airborne = p.dash > 0;
-      if (this.updatePlayer(dt, input)) return;
+      if (this.updatePlayer(dt, input, battleStep)) return;
       if (this.phase !== "battle" || this.objectiveTimer) return;
       if (this.talismanTraps.length) this.updateTalismans(dt);
       if (this.objectiveTimer) return;
@@ -3512,13 +3763,14 @@
       this.updateShots(dt);
       if (this.phase !== "battle" || this.objectiveTimer) return;
       for (const { origin, source } of this.iceBursts) {
-        if (this.objectiveTimer) break;
+        if (this.battleEnding) break;
         this.blast(origin, 145, 72, 0, "#72dfff", source);
+        if (this.battleEnding) break;
         this.effect("spark", origin.x, origin.y, .4, 88, "#ff925b");
       }
       this.iceBursts.length = 0;
       for (const { origin, source } of this.emberBursts) {
-        if (this.objectiveTimer) break;
+        if (this.battleEnding) break;
         this.emberBurst(origin, source);
       }
       this.emberBursts.length = 0;
@@ -3635,16 +3887,17 @@
     const progress = p.attackAnim;
     const impact = Math.sin(progress * Math.PI * .65);
     ctx.save();
-    ctx.rotate(progress ? p.aim : p.face);
+    const charging = p.chargeReady || (p.charging && p.chargeTime > .14);
+    ctx.rotate(charging && p.charging ? p.chargeAim : progress ? p.aim : p.face);
     if (K.weapons[weapon].melee) {
       const paired = weapon === "wakizashi";
       const length = paired ? 24 : weapon === "nodachi" ? 64 : 43;
       const guard = weapon === "nodachi" ? "#e8b865" : "#b4a17e";
       for (const side of paired ? [-1, 1] : [p.handFlip]) {
-        const swinging = progress && side === p.handFlip;
+        const swinging = !charging && progress && side === p.handFlip;
         ctx.save();
-        ctx.translate(swinging ? 13 : 8, side * (paired ? 9 : 5));
-        ctx.rotate(side * (swinging ? 1.25 - 2.65 * progress : .62));
+        ctx.translate(charging ? -7 : swinging ? 13 : 8, side * (paired ? 9 : 5));
+        ctx.rotate(side * (charging ? 2.62 : swinging ? 1.25 - 2.65 * progress : .62));
         oval(ctx, -1, 0, 5.1, 3.7, "#edbf92");
         shape(ctx, "#241d2a", -9, -2.5, 6, -2, 6, 2, -9, 2.5);
         oval(ctx, 5, 0, 2.4, 5.1, guard);
@@ -3653,7 +3906,7 @@
         ctx.quadraticCurveTo(length * .68, -2, length, -6);
         ctx.quadraticCurveTo(length * .86, 2.5, 7, 2.1);
         ctx.closePath();
-        ctx.fillStyle = "#b0bfce";
+        ctx.fillStyle = charging ? (p.chargeReady ? "#fff1bd" : "#d59c66") : "#b0bfce";
         ctx.fill();
         shape(ctx, "#fffaf0", 7, 0, length * .7, -.7, length, -6, length * .83, .9, 7, 1.8);
         ctx.restore();
@@ -3958,6 +4211,34 @@
           ctx.arc(0, 0, i ? 30 : 24, a, a + 1.9);
           ctx.stroke();
         }
+      }
+    }
+    if (p.chargeReady || (p.charging && p.chargeTime > .14)) {
+      const fill = game.chargeProgress;
+      const radius = 32 - fill * 8;
+      const turn = -Math.PI / 2 + time * 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, radius, turn, turn + TAU);
+      ctx.strokeStyle = "#17101bb8";
+      ctx.lineWidth = 6;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, radius, turn, turn + TAU * fill);
+      ctx.strokeStyle = p.chargeReady ? "#fff2bd" : p.stanceCharge ? "#a2f0d8" : "#e8a160";
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      for (let i = 0; i < 5; i++) {
+        const a = turn + i * TAU / 5;
+        const r = radius + 3 + 3 * Math.sin(time * 7 + i);
+        oval(ctx, Math.cos(a) * r, Math.sin(a) * r, 1.3, 2, i & 1 ? "#f9cf83" : "#c75b4d", a);
+      }
+      if (p.chargeReady) {
+        const aim = p.charging && !p.carryCharge ? p.chargeAim : p.face;
+        ctx.save();
+        ctx.scale(1, 1 / .57);
+        ctx.translate(Math.cos(aim) * 23, Math.sin(aim) * 15 - 9);
+        bladeStar(ctx, 8 + 5 * (.5 + .5 * Math.sin(time * 21)), "#fffbea");
+        ctx.restore();
       }
     }
     ctx.restore();
@@ -5215,6 +5496,13 @@
         moonRibbon(ctx, r + 3, 30 * (1 - t), -fx.halfArc, end, "#11141d");
         moonRibbon(ctx, r, 19 * (1 - t), -fx.halfArc, end, fx.color);
         moonRibbon(ctx, r - 2, 4 * (1 - t), -fx.halfArc, end, "#ffffff");
+      } else if (fx.type === "charge_wave") {
+        ctx.rotate(fx.direction);
+        const width = fx.width * (1 - t);
+        bladeTrace(ctx, 0, r, width * 1.18, "#46313a", "#1b1520");
+        bladeTrace(ctx, 0, r, width, "#fffaf0", fx.color);
+        ctx.translate(r * .42, 0);
+        bladeStar(ctx, 36 * (1 - t), "#fff9dc");
       } else if (fx.type === "blade_wave" || fx.type === "blind_ultimate") {
         ctx.rotate(fx.direction);
         const absolute = fx.type === "blind_ultimate";
@@ -5226,8 +5514,8 @@
           ctx.translate(end * .37, 0);
           bladeStar(ctx, 29 * (1 - t), "#fff7d9");
         }
-      } else if (fx.type === "rend_cross" || fx.type === "clash_cross" || fx.type === "deathblow_cross") {
-        ctx.rotate(Math.PI / 4);
+      } else if (fx.type === "rend_cross" || fx.type === "clash_cross" || fx.type === "deathblow_cross" || fx.type === "charge_cross") {
+        ctx.rotate(Math.PI / 4 + (fx.type === "charge_cross" ? fx.direction : 0));
         for (const side of [-1, 1]) {
           bladeTrace(ctx, -r, r, (fx.type === "deathblow_cross" ? 13 : 6) * (1 - t), "#fff2e1", fx.color);
           ctx.rotate(side * Math.PI / 2);
@@ -5561,7 +5849,41 @@
     ctx.restore();
   }
 
-  K.draw = (ctx, game, idleTime, idleStage, battleVisible) => {
+  function drawChargeMeter(ctx, game, x, y, screenUnit, time) {
+    const p = game.player;
+    const ready = p.chargeReady;
+    const pulse = ready ? .5 + .5 * Math.sin(time * 20) : 0;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(screenUnit, screenUnit);
+    ctx.fillStyle = "#100e17";
+    ctx.fillRect(-29, -2, 58, 10);
+    ctx.strokeStyle = ready ? "#fff6ce" : p.stanceCharge ? "#85dbca" : "#b88961";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(-28.5, -1.5, 57, 9);
+    const fill = ctx.createLinearGradient(-27, 0, 27, 0);
+    fill.addColorStop(0, ready ? "#ffc777" : "#c14f36");
+    fill.addColorStop(1, ready ? "#fffef2" : "#ffe49a");
+    if (ready) {
+      ctx.shadowColor = "#ffe2a2";
+      ctx.shadowBlur = 4 + 7 * pulse;
+    }
+    ctx.fillStyle = fill;
+    ctx.fillRect(-27, 0, 54 * game.chargeProgress, 6);
+    ctx.shadowBlur = 0;
+    ctx.font = (ready ? "800 13px " : "700 11px ") + "system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    const label = ready ? "满蓄!" : game.chargeReadout;
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "#100d16";
+    ctx.strokeText(label, 0, 11);
+    ctx.fillStyle = ready ? "#fffae5" : p.stanceCharge ? "#c6fff1" : "#ffeac7";
+    ctx.fillText(label, 0, 11);
+    ctx.restore();
+  }
+
+  K.draw = (ctx, game, idleTime, idleStage, battleVisible, screenUnit = 1) => {
     const stage = game ? game.stage : idleStage;
     const camera = game ? game.camera : { x: -K.view.w / 2, y: -K.view.h / 2 };
     const time = game ? game.time : idleTime;
@@ -5731,6 +6053,12 @@
     }
     if (battleVisible && game.phase === "battle" && (game.intent >= 100 || game.intentBurst > 0)) {
       intentFrame(ctx, time, game.intentBurst, w, h);
+    }
+    if (battleVisible && (game.player.chargeReady || game.player.chargeTime > .14)) {
+      const p = game.player;
+      const x = K.clamp(worldX + p.x * zoom, 48 * screenUnit, w - 48 * screenUnit);
+      const y = Math.min(worldY + (p.y + 22) * zoom + 3 * screenUnit, h - 30 * screenUnit);
+      drawChargeMeter(ctx, game, x, y, screenUnit, idleTime);
     }
     if (battleVisible && intro) drawBossIntro(ctx, intro, w, h);
   };

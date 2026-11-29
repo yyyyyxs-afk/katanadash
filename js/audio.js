@@ -123,6 +123,22 @@ window.Katana = window.Katana || {};
       tone(t + .012, 4600, 4030, .12, .075);
       brush(t, 9500, .048, .12);
     },
+    charge_ready(t) {
+      tone(t, 2410, 2380, .24, .12, "triangle");
+      tone(t + .041, 3620, 3580, .32, .105);
+      tone(t + .062, 4830, 4690, .21, .06);
+    },
+    charge_release(t) {
+      brush(t, 9900, .077, .24);
+      brush(t + .025, 3900, .22, .20);
+      tone(t, 370, 82, .24, .18, "triangle");
+      tone(t + .031, 3100, 770, .17, .13, "triangle");
+    },
+    charge_break(t) {
+      brush(t, 11000, .065, .18);
+      tone(t, 2950, 1880, .14, .15, "triangle");
+      tone(t + .014, 4780, 4160, .15, .09);
+    },
     talisman_burst(t) {
       brush(t, 5300, .13, .20);
       tone(t, 312, 73, .16, .16);

@@ -264,10 +264,10 @@
     return false;
   }
 
-  function dashDistance(body, dx, dy, distance) {
-    const max = distance + 125;
+  function dashDistance(body, dx, dy, distance, landingExtension = 125) {
+    const max = distance + landingExtension;
     const limit = rushLimit(body, dx * max, dy * max, stage.solids);
-    const end = Math.min(distance, Math.max(0, limit * max - 1e-4));
+    const end = limit === 1 ? distance : Math.min(distance, Math.max(0, limit * max - 1e-4));
     const clear = d => circleClear(body.x + dx * d, body.y + dy * d, body.r);
     if (clear(end)) return end;
     const far = limit * max - 1e-4;

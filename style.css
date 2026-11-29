@@ -278,6 +278,72 @@ button:focus-visible { outline: 2px solid #ffd7a5; outline-offset: 3px; }
 @keyframes intent-flow { to { background-position: -200% 0; } }
 #btn-dash small { margin-top: .38em; font: 600 .57em/1 system-ui; color: #ffd4a2; }
 #dash-mask { position: absolute; inset: 0; pointer-events: none; background: conic-gradient(#0c0a13c9 var(--cooldown, 0%), transparent 0); }
+#melee-pad {
+  position: absolute;
+  right: calc(var(--safe-right) + var(--touch-control-inset));
+  bottom: calc(var(--safe-bottom) + var(--touch-control-inset));
+  display: flex;
+  align-items: end;
+  gap: 10px;
+  pointer-events: none;
+}
+#melee-pad button {
+  position: relative;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 2px;
+  width: 58px;
+  height: 58px;
+  padding: 0;
+  border: 1px solid #d49668;
+  border-radius: 50%;
+  background: radial-gradient(circle at 39% 25%, #643331, #211321 75%);
+  box-shadow: inset 0 0 0 3px #ebaa6128, 0 2px 8px #0c0612c7;
+  color: #ffe2b4;
+  font: 800 17px/1 serif;
+  touch-action: none;
+  pointer-events: auto;
+}
+#melee-pad button span { font-size: 13px; }
+#melee-pad #btn-slash {
+  width: 74px;
+  height: 74px;
+  border-color: #e5aa73;
+  background: radial-gradient(circle at 40% 27%, #a7483b, #471e25 60%, #231625);
+  font-size: 24px;
+}
+#melee-pad #btn-slash span { font-size: 17px; }
+#melee-pad #btn-slash.charging { padding-bottom: 12px; }
+#slash-charge {
+  position: absolute;
+  bottom: 6px;
+  color: #fff1b9;
+  font: 750 11px/1 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 3px #240e11;
+}
+#btn-slash::before {
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  background: conic-gradient(#ff6e43, #fff3b0 var(--charge, 0%), #21131d 0);
+  mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 0);
+  content: "";
+  opacity: 0;
+}
+#btn-slash.charging::before { opacity: 1; }
+#btn-slash.charge-ready::before { background: conic-gradient(#fffdf2, #ffd484, #fffdf2); }
+#melee-pad .pressed { filter: brightness(1.22); }
+#melee-pad .ultimate-ready, #melee-pad .charge-ready {
+  border-color: var(--pale-gold);
+  animation: seal-pulse .7s ease-in-out infinite alternate;
+}
+#ammo.charge-ready { color: #ffe3a3; text-shadow: 0 0 8px #f6ad61; }
+#ammo.charge-stance #ammo-label { color: #a9f1df; }
+@media (prefers-reduced-motion: reduce) {
+  #melee-pad .ultimate-ready, #melee-pad .charge-ready { animation: none; box-shadow: 0 0 9px #e79c58; }
+}
 #stick {
   display: none;
   position: absolute;

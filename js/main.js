@@ -13,6 +13,7 @@
     soulHud: byId("soul-hud"), forge: byId("forge-bar"), forgeBalance: byId("forge-balance"),
     mute: byId("btn-mute"), pause: byId("btn-pause"), full: byId("btn-full"), stick: byId("stick"),
     dash: byId("btn-dash"), dashTitle: byId("dash-title"), dashMask: byId("dash-mask"), dashCount: byId("dash-count"),
+    meleePad: byId("melee-pad"), slash: byId("btn-slash"), slashCharge: byId("slash-charge"), meleeDash: byId("btn-melee-dash"),
     dialogue: byId("story-dialogue"), epigraph: byId("camp-epigraph"), routeMap: byId("route-map"),
     pacts: byId("pact-strip"), ending: byId("ending-scroll"),
     announcement: byId("announcement"), overlay: byId("overlay"), eyebrow: byId("eyebrow"),
@@ -188,6 +189,9 @@
   let dashPressTimer = 0;
   let stickPointer = null;
   let bladePointer = null;
+  let mouseAim = null;
+  let slashSource = null;
+  let slashPointer = null;
   let originX = 0;
   let originY = 0;
   let stickRadius = 32;
@@ -196,6 +200,7 @@
   const keys = new Set();
   const moveKeys = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
   const dashKeys = new Set(["Space", "ShiftLeft", "ShiftRight"]);
+  const meleeControls = "近战兵器：左键/J 轻点挥斩削弹，长按松手放蓄力绝技";
   const step = 1 / 60;
   const soulCategories = Object.entries(K.soulSlots);
   const forgeButtons = Object.entries(K.forges).map(([id, rule]) => {
@@ -533,6 +538,7 @@
     ui.overlay.classList.toggle("camp", mode === "blessing");
     ui.hud.hidden = true;
     ui.dash.hidden = true;
+    ui.meleePad.hidden = true;
     ui.stick.hidden = true;
     stopStick();
     ui.pause.hidden = mode !== "pause";
@@ -656,9 +662,9 @@
         game.beginWave();
       }, { weapon: id, tag: w.tag }];
     });
-    const touchControls = "触屏左下固定摇杆 · 右半轻点一闪";
+    const touchControls = "触屏左下固定摇杆 · 右半轻点一闪 · 近战点斩削弹，长按斩蓄力";
     const controls = touchScreen.matches ? touchControls :
-      `WASD / 方向键 / 拖拽移动 · 空格 / Shift 一闪 · 按住左键或空格挥刀 · Esc 暂停 · ${touchControls}`;
+      `WASD / 方向键移动（远程可拖拽） · 空格 / Shift 一闪 · Esc 暂停 · ${meleeControls} · 近战右键/K 一闪`;
     const scenario = trial
       ? `📅 今日试炼 · ${trial.date} · ${selectedHero.short} + ${K.weapons[trial.weapon].name} · ${trial.affix.label}`
       : "百鬼行卷 · 五幕十三关";
@@ -882,13 +888,21 @@
     mode = "battle";
     ui.overlay.hidden = true;
     ui.hud.hidden = false;
-    ui.dash.hidden = false;
+    updateTouchPad();
     ui.stick.hidden = false;
     ui.pause.hidden = false;
     ui.pause.textContent = "暂停";
     ui.announcement.hidden = Boolean(game.bossEntrance) || game.time >= announceUntil;
     updateHud();
   }
+
+  function updateTouchPad() {
+    const battle = mode === "battle";
+    const meleeTouch = battle && touchScreen.matches && K.weapons[game.weapon].melee;
+    ui.meleePad.hidden = !meleeTouch;
+    ui.dash.hidden = !battle || Boolean(meleeTouch);
+  }
+  touchScreen.addEventListener("change", updateTouchPad);
 
   let synergyNoticeTimer;
   function change(event, id) {
@@ -1013,6 +1027,7 @@
       showStory();
     } else {
       mode = "result";
+      ui.meleePad.hidden = true;
       ui.stick.hidden = true;
       stopStick();
       resultUntil = performance.now() + (event === "win" ? 360 : 270);
@@ -1373,7 +1388,8 @@
       clearInput();
       K.audio.music(false, game.bossMusic, game.stageIndex);
       ui.pause.textContent = "继续";
-      menu(waveLabel(), "暂停", "", [["继续战斗", "", pause]]);
+      menu(waveLabel(), "暂停", "", [["继续战斗", "", pause]], "",
+        touchScreen.matches ? "近战兵器：点斩削弹，长按松手放蓄力绝技 · 点闪拔刀" : meleeControls);
     } else if (mode === "pause") {
       K.audio.unlock();
       K.audio.music(true, game.bossMusic, game.stageIndex);
@@ -1394,13 +1410,22 @@
       ui.health.setAttribute("aria-label", `生命 ${p.hp} 格，护盾 ${p.shield} 格`);
     }
     const capacity = game.capacity;
-    const melee = K.weapons[game.weapon].melee;
+    const weapon = K.weapons[game.weapon];
+    const melee = weapon.melee;
+    if (melee) {
+      if (p.chargeReady && slashSource === ui.slash && !ui.slash.classList.contains("charge-ready")) navigator.vibrate?.(15);
+      if (!ui.meleePad.hidden) showSlashCharge(p.charging || p.chargeReady, p.chargeReady, game.chargeProgress);
+      if (!p.charging && slashSource !== null) clearSlashInput();
+    }
     const ammo = !melee ? `${p.ammo}/${capacity}` :
+      p.chargeReady ? `满蓄 · ${weapon.technique}!` : p.charging ? `${p.stanceCharge ? "承势" : "蓄力"} ${game.chargeReadout}` :
       game.weapon === "katana" ? ["连斩 1/3", "连斩 2/3", "剑气!"][p.comboStep] :
       game.weapon === "nodachi" ? "巨刃劈弹" : "疾影连舞";
     if (ammo !== ammoKey) {
       ammoKey = ammo;
       ui.ammo.classList.toggle("melee-stance", Boolean(melee));
+      ui.ammo.classList.toggle("charge-ready", p.chargeReady);
+      ui.ammo.classList.toggle("charge-stance", p.stanceCharge && !p.chargeReady);
       if (!melee) ui.magazine.innerHTML = '<i class="round"></i>'.repeat(p.ammo) + '<i class="round spent"></i>'.repeat(capacity - p.ammo);
       ui.reloadTrack.hidden = !p.reload;
       if (!p.reload) ui.reloadFill.style.transform = "";
@@ -1433,6 +1458,9 @@
       ui.dashCount.textContent = charges;
       ui.dash.title = ready ? game.hero.ultimate.name : game.hero.draw;
       ui.dash.setAttribute("aria-label", `${ui.dash.title}，充能 ${p.charges} 层`);
+      ui.meleeDash.classList.toggle("ultimate-ready", ready);
+      ui.meleeDash.lastElementChild.textContent = ready ? "极" : "闪";
+      ui.meleeDash.setAttribute("aria-label", `${ui.dash.title}，充能 ${p.charges} 层`);
     }
     if (slotWave !== game.wave) {
       slotWave = game.wave;
@@ -1513,11 +1541,20 @@
   function clearInput() {
     keys.clear();
     dashQueued = false;
-    if (game) game.player.dashBuffer = 0;
+    if (game) {
+      game.player.dashBuffer = 0;
+      game.cancelCharge();
+    }
+    mouseAim = null;
+    clearSlashInput();
+    showSlashCharge(false, false, 0);
+    clearTimeout(dashPressTimer);
+    ui.dash.classList.remove("pressed");
+    ui.meleeDash.classList.remove("pressed");
     stopStick();
   }
 
-  function input() {
+  function movement() {
     const right = keys.has("KeyD") || keys.has("ArrowRight");
     const left = keys.has("KeyA") || keys.has("ArrowLeft");
     const down = keys.has("KeyS") || keys.has("ArrowDown");
@@ -1525,28 +1562,80 @@
     const x = Number(right) - Number(left) + stickX;
     const y = Number(down) - Number(up) + stickY;
     const length = Math.max(1, Math.hypot(x, y));
-    const dash = dashQueued;
+    return { x: x / length, y: y / length };
+  }
+
+  function pointAim(point) {
+    if (!point) return null;
+    const p = game.player;
+    const { x, y } = game.camera;
+    return Math.atan2(point.y * K.view.h + y - p.y, point.x * K.view.w + x - p.x);
+  }
+
+  function input() {
+    const state = movement();
+    state.dash = dashQueued;
     dashQueued = false;
-    let aim = null;
-    if (bladePointer) {
-      const p = game.player;
-      const { x: cameraX, y: cameraY } = game.camera;
-      aim = Math.atan2(bladePointer.y * K.view.h + cameraY - p.y, bladePointer.x * K.view.w + cameraX - p.x);
-    }
-    return { x: x / length, y: y / length, dash, aim, fire: Boolean(bladePointer || keys.has("Space")) };
+    const pointer = K.weapons[game.weapon].melee ? (slashSource === ui.slash ? null : mouseAim) : bladePointer;
+    state.aim = pointAim(pointer);
+    return state;
   }
 
   function pointBlade(event) {
-    bladePointer = { x: event.offsetX / width, y: event.offsetY / height };
+    const rect = ui.arena.getBoundingClientRect();
+    return { x: (event.clientX - rect.left) / width, y: (event.clientY - rect.top) / height };
   }
 
-  function pressDash() {
+  function clearSlashInput() {
+    const source = slashSource;
+    const id = slashPointer;
+    slashSource = slashPointer = null;
+    if (id !== null && source.hasPointerCapture(id)) source.releasePointerCapture(id);
+  }
+
+  function showSlashCharge(active, ready, progress) {
+    ui.slash.classList.toggle("charging", active);
+    ui.slash.classList.toggle("charge-ready", ready);
+    const percent = Math.floor(progress * 100) + "%";
+    const label = ready ? "满蓄" : active ? percent : "";
+    if (ui.slashCharge.textContent !== label) {
+      ui.slash.style.setProperty("--charge", percent);
+      ui.slashCharge.textContent = label;
+      ui.slashCharge.hidden = !active;
+    }
+  }
+
+  function pressSlash(source, event) {
+    if (mode !== "battle" || slashSource !== null || !game.beginCharge()) return;
+    K.audio.unlock();
+    slashSource = source;
+    if (event) {
+      slashPointer = event.pointerId;
+      source.setPointerCapture(slashPointer);
+    }
+  }
+
+  function releaseSlash(touch) {
+    const { x, y } = movement();
+    const aim = (touch ? null : pointAim(mouseAim)) ??
+      (x || y ? Math.atan2(y, x) : touch ? game.meleeAim() : game.player.face);
+    clearSlashInput();
+    game.releaseCharge(aim, dashQueued || game.player.dashBuffer > 0);
+  }
+
+  function pressDash(button = ui.dash) {
     if (game.bossEntrance) return;
     K.audio.unlock();
+    if (game.player.charging && !game.player.chargeReady) {
+      game.cancelCharge();
+      clearSlashInput();
+    }
     dashQueued = true;
-    ui.dash.classList.add("pressed");
     clearTimeout(dashPressTimer);
-    dashPressTimer = setTimeout(() => ui.dash.classList.remove("pressed"), 120);
+    ui.dash.classList.remove("pressed");
+    ui.meleeDash.classList.remove("pressed");
+    button.classList.add("pressed");
+    dashPressTimer = setTimeout(() => button.classList.remove("pressed"), 120);
   }
 
   function updateStick(event) {
@@ -1564,10 +1653,18 @@
   }
 
   ui.arena.addEventListener("pointerdown", event => {
-    if (mode !== "battle" || game.bossEntrance || event.button !== 0) return;
+    if (mode !== "battle" || game.bossEntrance) return;
+    const melee = K.weapons[game.weapon].melee;
+    if (melee && event.pointerType !== "touch") {
+      event.preventDefault();
+      if (event.button === 0) pressSlash(ui.arena, event);
+      if (event.button === 2) pressDash();
+      return;
+    }
+    if (event.button !== 0) return;
     if (event.pointerType === "touch" && event.offsetX >= width * .55) {
       event.preventDefault();
-      pressDash();
+      pressDash(melee ? ui.meleeDash : ui.dash);
       return;
     }
     if (stickPointer !== null) return;
@@ -1584,29 +1681,57 @@
       originX = event.clientX;
       originY = event.clientY;
       stickRadius = K.clamp(Math.min(width, height) * .115, 32, 50);
-      if (K.weapons[game.weapon].melee || game.heroId === "blind_master") pointBlade(event);
+      if (game.heroId === "blind_master") bladePointer = pointBlade(event);
     }
     updateStick(event);
     ui.arena.setPointerCapture(stickPointer);
   });
   ui.arena.addEventListener("pointermove", event => {
+    if (mode === "battle" && !game.bossEntrance && K.weapons[game.weapon].melee && event.pointerType !== "touch") {
+      mouseAim = pointBlade(event);
+      if (event.button === 2 && (event.buttons & 2)) pressDash();
+      if (slashSource === ui.arena && event.pointerId === slashPointer &&
+          event.button === 0 && !(event.buttons & 1)) releaseSlash(false);
+    }
     if (event.pointerId !== stickPointer) return;
     updateStick(event);
-    if (bladePointer) pointBlade(event);
+    if (bladePointer) bladePointer = pointBlade(event);
   });
   for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) {
     ui.arena.addEventListener(name, event => {
       if (event.pointerId === stickPointer) stopStick();
     });
   }
-  ui.dash.addEventListener("pointerdown", event => {
+  ui.slash.addEventListener("pointerdown", event => {
     event.preventDefault();
-    event.stopPropagation();
-    if (event.button === 0 && mode === "battle") pressDash();
+    if (event.button === 0) pressSlash(ui.slash, event);
   });
-  ui.dash.addEventListener("click", event => {
-    if (event.detail === 0 && mode === "battle") pressDash();
+  ui.slash.addEventListener("click", event => {
+    if (event.detail || mode !== "battle" || slashSource !== null) return;
+    pressSlash(ui.slash);
+    if (slashSource === ui.slash) releaseSlash(true);
   });
+  for (const source of [ui.arena, ui.slash]) {
+    source.addEventListener("pointerup", event => {
+      if (source === slashSource && event.pointerId === slashPointer && event.button === 0) releaseSlash(source === ui.slash);
+    });
+    for (const name of ["pointercancel", "lostpointercapture"]) {
+      source.addEventListener(name, event => {
+        if (source !== slashSource || event.pointerId !== slashPointer) return;
+        game.cancelCharge();
+        clearSlashInput();
+      });
+    }
+  }
+  for (const button of [ui.dash, ui.meleeDash]) {
+    button.addEventListener("pointerdown", event => {
+      event.preventDefault();
+      if (event.button === 0 && mode === "battle") pressDash(button);
+    });
+    button.addEventListener("click", event => {
+      if (event.detail === 0 && mode === "battle") pressDash(button);
+    });
+  }
   ui.game.addEventListener("contextmenu", event => event.preventDefault());
   window.addEventListener("keydown", event => {
     const escape = event.key === "Escape" || event.code === "Escape";
@@ -1626,16 +1751,26 @@
       return;
     }
     if (mode !== "battle") return;
+    const melee = K.weapons[game.weapon].melee;
+    const slash = melee && event.code === "KeyJ";
+    const dash = dashKeys.has(event.code) || (melee && event.code === "KeyK");
     if (event.code === "Space" && !ui.dialogue.hidden) dismissDialogue();
-    if (moveKeys.has(event.code) || dashKeys.has(event.code)) event.preventDefault();
+    if (moveKeys.has(event.code) || dash || slash) event.preventDefault();
     if (game.bossEntrance) return;
-    if (moveKeys.has(event.code) || event.code === "Space") keys.add(event.code);
-    if (dashKeys.has(event.code) && !event.repeat) {
-      K.audio.unlock();
-      dashQueued = true;
+    if (moveKeys.has(event.code)) keys.add(event.code);
+    if (slash && !event.repeat) pressSlash("KeyJ");
+    if (dash && !event.repeat) {
+      if (melee) pressDash();
+      else {
+        K.audio.unlock();
+        dashQueued = true;
+      }
     }
   });
-  window.addEventListener("keyup", event => keys.delete(event.code));
+  window.addEventListener("keyup", event => {
+    keys.delete(event.code);
+    if (event.code === "KeyJ" && slashSource === "KeyJ") releaseSlash(false);
+  });
   window.addEventListener("blur", clearInput);
   window.addEventListener("pagehide", () => saveRecord());
   document.addEventListener("visibilitychange", () => {
@@ -1694,7 +1829,7 @@
         }
       }
     }
-    K.draw(ctx, game, now / 1000, idleStage, mode === "battle");
+    K.draw(ctx, game, now / 1000, idleStage, mode === "battle", K.view.w / width);
     K.audio.tick();
     requestAnimationFrame(frame);
   }

@@ -103,15 +103,18 @@ window.Katana = window.Katana || {};
     bow: { name: "破魔重弓", tag: "贯敌 · 破盾", info: "3 发 · 重箭穿透并破盾", clip: 3, interval: .44, swing: .28, speed: 980, damage: 52, radius: 5, range: 640, color: "#ffd88a" },
     chain: { name: "雷锁链", tag: "跳电 · 控场", info: "5 发 · 命中连锁跳电 3 敌", clip: 5, interval: .29, swing: .2, speed: 690, damage: 22, radius: 4, range: 430, color: "#c2a6ff" },
     katana: {
-      name: "打刀 · 村正", tag: "近战", info: "三段连斩 · 末段劈弹与贯穿剑气", melee: true, clip: 0,
+      name: "打刀 · 村正", tag: "近战", info: "主动三连斩削弹 · 满蓄「居合长空斩」", melee: true, clip: 0,
+      charge: .90, technique: "居合长空斩", parryIntent: 4,
       interval: .30, swing: .23, range: 142, arc: 120, damage: 36, color: "#f0f6ff", sound: "katana_slash"
     },
     nodachi: {
-      name: "野太刀 · 斩月", tag: "近战", info: "巨刃破盾 · 劈弹剑意 +5", melee: true, clip: 0,
+      name: "野太刀 · 斩月", tag: "近战", info: "主动挥斩削弹 · 满蓄「满月旋风斩」", melee: true, clip: 0,
+      charge: 1.10, technique: "满月旋风斩", parryIntent: 5,
       interval: .46, swing: .36, range: 184, arc: 165, damage: 78, color: "#ffdf95", sound: "nodachi_cleave"
     },
     wakizashi: {
-      name: "双胁差 · 疾影", tag: "近战", info: "三击撕裂 · 加速与缩短一闪冷却", melee: true, clip: 0,
+      name: "双胁差 · 疾影", tag: "近战", info: "主动连舞削弹 · 满蓄「瞬影穿心舞」", melee: true, clip: 0,
+      charge: .75, technique: "瞬影穿心舞", parryIntent: 3,
       interval: .16, swing: .15, range: 112, arc: 115, damage: 22, color: "#ffabc3", sound: "wakizashi_hit"
     }
   };
