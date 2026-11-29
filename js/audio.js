@@ -103,6 +103,43 @@ window.Katana = window.Katana || {};
       tone(t + .05, 260, 72, .33, .13, "sawtooth");
       brush(t + .107, 5600, .22, .16);
     },
+    katana_slash(t) {
+      brush(t, 7700, .074, .17);
+      tone(t + .012, 2450, 980, .105, .12, "triangle");
+    },
+    nodachi_cleave(t) {
+      brush(t, 3100, .22, .26);
+      tone(t + .025, 224, 52, .23, .22, "triangle");
+      tone(t + .038, 1270, 420, .16, .09);
+    },
+    wakizashi_hit(t) {
+      brush(t, 8600, .045, .14);
+      tone(t, 2050, 900, .055, .105, "triangle");
+      tone(t + .023, 2730, 1340, .064, .077);
+    },
+    blade_parry(t) {
+      tone(t, 2840, 2710, .18, .16, "triangle");
+      tone(t + .012, 4600, 4030, .12, .075);
+      brush(t, 9500, .048, .12);
+    },
+    talisman_burst(t) {
+      brush(t, 5300, .13, .20);
+      tone(t, 312, 73, .16, .16);
+      tone(t + .021, 2015, 1480, .13, .08, "triangle");
+    },
+    ult_blind(t) {
+      brush(t, 11200, .068, .28);
+      tone(t + .021, 170, 28, .38, .34);
+      tone(t + .06, 3420, 2900, .46, .14, "triangle");
+      tone(t + .11, 4910, 4740, .4, .07);
+    },
+    ult_onmyoji(t) {
+      tone(t, 174.61, 87.31, .55, .20, "triangle");
+      [698.46, 932.33, 1396.91, 1864.66].forEach((note, i) => {
+        tone(t + .05 * i, note, note * .98, .46, .12, "triangle");
+        tone(t + .05 * i, note * 2.7, note * 2.64, .29, .046);
+      });
+    },
     ultimateEnd(t) {
       tone(t, 132, 27, .25, .26);
       brush(t, 1950, .16, .19);

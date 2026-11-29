@@ -37,6 +37,22 @@ window.Katana = window.Katana || {};
       info: "护盾 +1 · 弹反加宽 · 移速 −7% · 落点挥出破盾赤焰重斩",
       hpDelta: 0, shieldDelta: 1, speedScale: .93, dashCooldownScale: 1.12, parryBonus: 5,
       intentBonus: 1, color: "#ffae5e", cloth: "#e04449"
+    },
+    blind_master: {
+      name: "玄 · 盲眼居合宗师", short: "玄 · 居合", tag: "明镜居合 · 弹反出剑气",
+      draw: "明镜居合",
+      ultimate: { name: "无明一闪", short: "无明一闪", radius: 34, color: "#fff5d8", stop: .11, shake: 24, zoom: 1.25, sound: "ult_blind" },
+      info: "生命 3 · 护盾 2 · 一闪距离 +22% · 弹反半径 +8px · 弹反后落点释放剑气",
+      hp: 3, shield: 2, speedMul: .96, dashCdMul: 1, dashRangeMul: 1.22, parryBonus: 8,
+      intentBonus: 1, color: "#ffffff", cloth: "#272c35"
+    },
+    onmyoji: {
+      name: "晴明 · 阴阳剑师", short: "晴明", tag: "布阵瞬身 · 镇魂咒印",
+      draw: "布阵瞬身",
+      ultimate: { name: "百鬼封魔阵", short: "百鬼封魔阵", radius: 270, color: "#ffac8d", stop: .07, shake: 16, zoom: 1, sound: "ult_onmyoji" },
+      info: "生命 3 · 护盾 2 · 移速 +4% · 一闪冷却 −6% · 起跳留下镇魂符阵",
+      hp: 3, shield: 2, speedMul: 1.04, dashCdMul: .94, dashRangeMul: 1, parryBonus: 0,
+      intentBonus: 1, color: "#d5dfff", cloth: "#414d95"
     }
   };
   K.createRng = seed => () => {
@@ -59,12 +75,14 @@ window.Katana = window.Katana || {};
     { label: "疾风步 · 移速 +12%", parry: 1, speed: 1.12, damage: 1 },
     { label: "利刃 · 武器与拔刀伤害 +15%", parry: 1, speed: 1, damage: 1.15 }
   ];
-  K.dailyTrial = date => {
+  K.dailyTrial = (date, legacy = false) => {
     const seed = K.dateSeed(date);
     const rng = K.createRng(seed);
     const pick = list => list[Math.floor(rng() * list.length)];
+    const heroes = Object.keys(K.heroes);
+    const weapons = Object.keys(K.weapons);
     return {
-      date, seed, hero: pick(Object.keys(K.heroes)), weapon: pick(Object.keys(K.weapons)),
+      date, seed, hero: pick(legacy ? heroes.slice(0, 3) : heroes), weapon: pick(legacy ? weapons.slice(0, 5) : weapons),
       difficulty: pick(["ronin", "shura"]), affix: pick(trialAffixes)
     };
   };
@@ -76,14 +94,26 @@ window.Katana = window.Katana || {};
     true_iai_slay: { stamp: "一闪", title: "绝影一闪", desc: "单次终极奥义斩杀 4 名及以上妖魔" },
     unscathed_boss: { stamp: "无伤", title: "明镜止水", desc: "在第 3 / 6 / 9 / 12 关整关零受伤过关" },
     endless_12: { stamp: "轮回", title: "无尽轮回", desc: "在无尽修罗突破第 15 关" },
-    all_weapons: { stamp: "百兵", title: "百兵皆通", desc: "用全部 5 把武器各击败白银剑圣至少 1 次" }
+    all_weapons: { stamp: "百兵", title: "百兵皆通", desc: "使用至少 5 把不同主武器击败白银剑圣" }
   };
   K.weapons = {
     kunai: { name: "苦无", tag: "速射 · 灵动", info: "10 发 · 高速精准投射", clip: 10, interval: .145, swing: .12, speed: 760, damage: 17, radius: 3, range: 510, color: "#c5f5ed" },
     slash: { name: "居合太刀", tag: "穿透 · 破盾", info: "6 发 · 宽弧穿透", clip: 6, interval: .32, swing: .24, speed: 520, damage: 32, radius: 19, range: 450, color: "#c8fff2" },
     fan: { name: "铁扇", tag: "五针 · 近爆", info: "4 发 · 五针扇形齐射", clip: 4, interval: .33, swing: .22, speed: 795, damage: 13, radius: 2, range: 350, color: "#fac8bb" },
     bow: { name: "破魔重弓", tag: "贯敌 · 破盾", info: "3 发 · 重箭穿透并破盾", clip: 3, interval: .44, swing: .28, speed: 980, damage: 52, radius: 5, range: 640, color: "#ffd88a" },
-    chain: { name: "雷锁链", tag: "跳电 · 控场", info: "5 发 · 命中连锁跳电 3 敌", clip: 5, interval: .29, swing: .2, speed: 690, damage: 22, radius: 4, range: 430, color: "#c2a6ff" }
+    chain: { name: "雷锁链", tag: "跳电 · 控场", info: "5 发 · 命中连锁跳电 3 敌", clip: 5, interval: .29, swing: .2, speed: 690, damage: 22, radius: 4, range: 430, color: "#c2a6ff" },
+    katana: {
+      name: "打刀 · 村正", tag: "近战", info: "三段连斩 · 末段劈弹与贯穿剑气", melee: true, clip: 0,
+      interval: .30, swing: .23, range: 142, arc: 120, damage: 36, color: "#f0f6ff", sound: "katana_slash"
+    },
+    nodachi: {
+      name: "野太刀 · 斩月", tag: "近战", info: "巨刃破盾 · 劈弹剑意 +5", melee: true, clip: 0,
+      interval: .46, swing: .36, range: 184, arc: 165, damage: 78, color: "#ffdf95", sound: "nodachi_cleave"
+    },
+    wakizashi: {
+      name: "双胁差 · 疾影", tag: "近战", info: "三击撕裂 · 加速与缩短一闪冷却", melee: true, clip: 0,
+      interval: .16, swing: .15, range: 112, arc: 115, damage: 22, color: "#ffabc3", sound: "wakizashi_hit"
+    }
   };
   K.enemies = {
     ronin: { hp: 57, speed: 128, r: 13, color: "#c45555" },
@@ -96,10 +126,16 @@ window.Katana = window.Katana || {};
     thunder_drum: { hp: 108, speed: 94, r: 16, color: "#7f67d6", name: "雷鼓鬼" },
     musketeer: { hp: 66, speed: 102, r: 13, color: "#d45348", name: "铁炮足轻" },
     snow_fox: { hp: 82, speed: 124, r: 14, color: "#9ee2ff", name: "雪女妖狐" },
-    hime: { hp: 980, speed: 120, r: 21, color: "#e56d97", name: "花伞鬼姬" },
-    miniboss: { hp: 1550, speed: 148, r: 23, color: "#7f5bd4", name: "雷切影将" },
-    boss: { hp: 2750, speed: 95, r: 31, color: "#e34f45", name: "赤鬼大将" },
-    sword_saint: { hp: 3800, speed: 112, r: 27, color: "#d9f1ff", name: "白银剑圣" }
+    hime: { hp: 1350, speed: 120, r: 21, color: "#e56d97", name: "花伞鬼姬" },
+    miniboss: { hp: 2150, speed: 148, r: 23, color: "#7f5bd4", name: "雷切影将" },
+    boss: { hp: 3650, speed: 95, r: 31, color: "#e34f45", name: "赤鬼大将" },
+    sword_saint: { hp: 5100, speed: 112, r: 27, color: "#d9f1ff", name: "白银剑圣" }
+  };
+  K.bossPhases = {
+    hime: { name: "落樱鬼舞", speed: 1.22, guard: "paper_doll", color: "#ff95bb" },
+    miniboss: { name: "雷狱绝阵", speed: 1.22, guard: "thunder_drum", color: "#c59aff" },
+    boss: { name: "血月鬼神", speed: 1.25, guard: "musketeer", color: "#ff6554" },
+    sword_saint: { name: "剑圣极意", speed: 1.28, guard: "snow_fox", color: "#c2edff", final: "极寒终式" }
   };
   K.bossIntros = {
     hime: { title: "花伞鬼姬", sub: "第一幕 · 暮樱庭守幕妖姬", seal: "参上", accent: "#ff7aa2" },
@@ -115,17 +151,17 @@ window.Katana = window.Katana || {};
     ronin: { name: "妖刀浪人", court: "暮樱庭", tip: "看见挥刀蓄势就侧移，待刀落后反击。" },
     archer: { name: "骸骨弓手", court: "暮樱庭", tip: "沿掩体接近，或用一闪弹回箭矢。" },
     oni_bomb: { name: "爆炎小鬼", court: "暮樱庭", tip: "引燃引信后立刻离开爆炸圈。" },
-    shield_oni: { name: "铁盾鬼", court: "暮樱庭", tip: "从背后切入，或用居合太刀、破魔重弓打穿正面铁盾。" },
+    shield_oni: { name: "铁盾鬼", court: "暮樱庭", tip: "从背后切入，或用居合太刀、破魔重弓、野太刀打穿正面铁盾。" },
     paper_doll: { court: "暮樱庭", tip: "先切后排，解除纸偶给周围妖怪施加的 45% 减伤结界。" },
-    hime: { court: "暮樱庭", tip: "避开伞阵与旋风，在扇弹间穿行或一闪弹反。" },
+    hime: { court: "暮樱庭", tip: "双旋花阵反向交错。落樱鬼舞时优先击倒护主的纸偶咒灵。" },
     mage: { name: "妖术师", court: "雷雨院", tip: "横移避开法弹，趁施法间隙贴近。" },
     shadow_ninja: { name: "影忍", court: "雷雨院", tip: "一闪可以打断影忍的蓄势或突进。" },
     thunder_drum: { court: "雷雨院", tip: "见紫环即横向机动，离开落雷预警圈。" },
-    miniboss: { court: "雷雨院", tip: "横移躲过冲锋，远离紫色落雷圈再反击。" },
+    miniboss: { court: "雷雨院", tip: "横移躲过连冲，避开雷圈。雷狱绝阵时尽快清理雷鼓鬼。" },
     musketeer: { court: "赤月阵", tip: "红线急闪时一闪，可打出 1.75× 伤害的完美狙反。" },
-    boss: { court: "赤月阵", tip: "保持横向机动避开重斩与冲锋，狂化后留好一闪。" },
+    boss: { court: "赤月阵", tip: "横移避开冲撞和赤焰波。血月鬼神时留一闪应对铁炮狙击。" },
     snow_fox: { court: "雪夜天守", tip: "触发暖炉，融掉周围的霜冻冰阵。" },
-    sword_saint: { court: "雪夜天守", tip: "离开居合预警线，预留一闪应对剑圣极意。" }
+    sword_saint: { court: "雪夜天守", tip: "躲过五段连闪，借暖炉融霜。极寒终式时留一闪应对寒霜剑轮。" }
   };
   K.dojoPerks = {
     opening_souls: { name: "薪火初燃", icon: "🔥", costs: [18, 36, 60], bonus: [0, 12, 24, 36],
@@ -246,7 +282,7 @@ window.Katana = window.Katana || {};
       tiers: [1, 2, 3].map(n => `普攻分出 ${n} 路樱刃。一闪后首击樱刃穿透，伤害 +50%。`) },
     ember_blast: { slot: "blade", icon: "🔥", title: "爆炎矢", radius: [78, 92, 106], damage: [26, 38, 52],
       tiers: [[78, 26], [92, 38], [106, 52]].map(([r, d]) =>
-        `每第 3 发普攻及击杀引爆 ${r}px 火浪，造成 ${d} 伤并击退。`) },
+        `每第 3 次普攻若命中，或击杀时，引爆 ${r}px 火浪，造成 ${d} 伤并击退。近战火浪附加灼烧。`) },
     soul_reap: { slot: "blade", icon: "💀", title: "追魂刃", damage: [36, 56, 78],
       tiers: [36, 56, 78].map((n, i) => `普攻叠印，一闪引爆造成 ${n} 伤。${i === 2 ? "斩杀低于 25% 生命的带印非首领，返还 35% 剩余冷却。" : ""}`) },
     flame_trail: { slot: "flash", icon: "🔥", title: "业火踏", damage: [10, 15, 21],
@@ -271,7 +307,7 @@ window.Katana = window.Katana || {};
     echo_flash: { slot: "ult", icon: "🌀", title: "残响连闪", charges: [1, 1, 2], damage: [.55, .90, 1.30],
       tiers: [[1, 55], [1, 90], [2, 130]].map(([n, d]) => `奥义额外返还 ${n} 层一闪充能，下次普通拔刀斩伤害 +${d}%。`) },
     crimson_harvest: { slot: "ult", icon: "🩸", title: "血樱收割", kills: [4, 3, 2], intent: [18, 26, 35],
-      tiers: [[4, 18], [3, 26], [2, 35]].map(([n, i]) => `奥义立即补满盾，斩杀满 ${n} 敌时回复 1 格生命和 ${i} 剑意。`) },
+      tiers: [[4, 18], [3, 26], [2, 35]].map(([n, i]) => `奥义立即补满盾，斩杀满 ${n} 敌时回复 1 格生命。苍、胧、岳另获 ${i} 剑意。`) },
     rice: { icon: "🍙", title: "饭团休整", tiers: ["立即恢复 1 格生命。"] },
     provisions: { icon: "🔥", title: "营地薪火", tiers: ["立即获得 20 魂火。"] },
     matcha: { icon: "🍵", title: "玉露抹茶", tiers: ["立即补满护盾，获得 35 剑意。"] }

@@ -179,6 +179,7 @@
   let dashQueued = false;
   let dashPressTimer = 0;
   let stickPointer = null;
+  let bladePointer = null;
   let originX = 0;
   let originY = 0;
   let stickRadius = 32;
@@ -205,6 +206,9 @@
     return { id, rule, button, label, price };
   });
   const weaponShapes = {
+    katana: '<path d="M34 46C56 37 75 23 90 9c-4 14-25 34-52 43z" fill="#bacad9"/><path d="M36 48C62 38 83 21 90 9c-4 14-25 34-52 43z"/><path d="m12 57 21-12 4 7-21 12z" fill="#51425a" stroke="#be9270"/><path d="m30 42 5-3 8 14-5 3z" fill="#e0b078"/><path d="m17 55 4 5m1-8 4 5m1-8 4 5" stroke="#e0b078"/>',
+    nodachi: '<path d="M26 49C50 36 77 21 96 4c-4 15-34 38-66 53z" fill="#e5c084"/><path d="M29 52C53 40 78 23 96 4c-4 15-34 38-66 53z"/><path d="m4 60 22-14 5 8-22 14z" fill="#593a36" stroke="#c79460"/><path d="m11 57 4 6m1-9 4 6m1-9 4 6" stroke="#e7bb77"/><path d="m22 44 6-4 10 17-7 3z" fill="#e2ad62"/>',
+    wakizashi: '<g stroke-linejoin="round"><path d="m51 34 17-18 12 7-23 18zM47 34 30 17l-12 6 23 18z" fill="#362839" stroke="#e8a0ab"/><path d="M20 56C33 51 47 39 57 31l5 6C46 54 30 60 20 56zm60 0C67 51 53 39 43 31l-5 6C54 54 70 60 80 56z"/><path d="m54 28 10 11m-28 0 10-11" stroke="#ffd093" stroke-width="4"/><path d="m66 20 8 6m-48 0 8-6" stroke="#e8a0ab" stroke-width="2"/></g>',
     kunai: '<path d="M28 52 48 29l8-2 23-17-12 26-8 3-23 20z"/><path d="m48 29 11 10m-6-5 26-24M35 52l-5 5" fill="none" stroke="#20343d" stroke-width="2"/><circle cx="25" cy="59" r="6" fill="none" stroke="currentColor" stroke-width="3"/>',
     slash: '<path d="M37 43Q63 37 88 12 78 36 40 48z"/><path d="m14 54 21-10 3 5-21 10zM32 41l5-2 7 13-5 3z"/><path d="M44 45Q69 36 84 18" fill="none" stroke="#577f85" stroke-width="1.5"/>',
     fan: '<path d="M50 58 19 29Q30 9 50 10t31 19z" fill="#bc4d49" stroke="currentColor" stroke-width="2"/><path d="M50 58 28 19m22 39L39 13m11 45V10m0 48 11-45M50 58l22-39" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="50" cy="58" r="3"/>',
@@ -277,9 +281,9 @@
       if (year < 100) calendar.setFullYear(year);
       if (calendar.getFullYear() !== year || calendar.getMonth() !== month - 1 || calendar.getDate() !== day) return null;
     }
-    const candidate = date ? K.dailyTrial(date) : null;
-    const trial = candidate && candidate.seed === seed && candidate.hero === hero &&
-      candidate.weapon === weapon && candidate.difficulty === difficulty ? candidate : null;
+    const trial = date ? [K.dailyTrial(date), K.dailyTrial(date, true)].find(candidate =>
+      candidate.seed === seed && candidate.hero === hero && candidate.weapon === weapon &&
+      candidate.difficulty === difficulty) ?? null : null;
     return { hero, weapon, difficulty, seed, trial };
   }
 
@@ -319,7 +323,7 @@
     const { ronin, shura } = records;
     const count = seals.size;
     if (Math.max(ronin.parries, shura.parries) >= 20) seals.add("parry_master");
-    if (swordSaintWeapons.size === Object.keys(K.weapons).length) seals.add("all_weapons");
+    if (swordSaintWeapons.size >= 5) seals.add("all_weapons");
     const bossCount = slainBosses.size;
     const reached = Math.max(ronin.wave, shura.wave);
     for (const [wave, chapter] of Object.entries(K.journey)) {
@@ -510,6 +514,7 @@
       if (decoration?.primary) button.classList.add("endless-choice");
       if (decoration?.weapon) {
         button.classList.add("weapon-card");
+        if (K.weapons[decoration.weapon].melee) button.classList.add("melee-card");
         button.innerHTML = `<svg viewBox="0 0 100 68" fill="currentColor" aria-hidden="true" focusable="false">${weaponShapes[decoration.weapon]}</svg>`;
       } else if (decoration?.badge) {
         const meta = document.createElement("span");
@@ -588,7 +593,7 @@
     });
     const touchControls = "触屏左下固定摇杆 · 右半轻点一闪";
     const controls = touchScreen.matches ? touchControls :
-      `WASD / 方向键 / 拖拽移动　·　空格 / Shift 一闪　·　Esc 暂停　·　${touchControls}`;
+      `WASD / 方向键 / 拖拽移动 · 空格 / Shift 一闪 · 按住左键或空格挥刀 · Esc 暂停 · ${touchControls}`;
     const scenario = trial
       ? `📅 今日试炼 · ${trial.date} · ${selectedHero.short} + ${K.weapons[trial.weapon].name} · ${trial.affix.label}`
       : "赤月降临 · 拔刀斩四将，破四幕十二阵";
@@ -733,7 +738,7 @@
     const soulEntries = Object.entries(K.soulCards).filter(([, card]) => card.slot);
     const tabs = [
       [`百鬼录 ${Object.keys(codex.seen).length}/${K.codexOrder.length}`, drawMonsters],
-      [`十五斩阵 ${Object.keys(codex.clears).length}/15`, drawClears],
+      [`百战斩阵 ${Object.keys(codex.clears).length}/${Object.keys(K.heroes).length * Object.keys(K.weapons).length}`, drawClears],
       [`刀魂谱 ${Object.keys(codex.souls).length}/${soulEntries.length}`, drawSouls]
     ];
     ui.collection.innerHTML = '<div class="collection-tools" role="group" aria-label="图鉴分类"></div><div id="codex-content"></div>';
@@ -771,14 +776,14 @@
 
     function drawClears() {
       const weapons = Object.entries(K.weapons);
-      return `<table class="clear-matrix" aria-label="十五斩阵"><thead><tr><th scope="col">武士</th>
+      return `<div class="clear-scroll" tabindex="0" role="region" aria-label="百战斩阵通关记录"><table class="clear-matrix"><thead><tr><th scope="col">武士</th>
         ${weapons.map(([, w]) => `<th scope="col">${w.name}</th>`).join("")}</tr></thead>
         <tbody>${Object.entries(K.heroes).map(([id, hero]) => `<tr><th scope="row">${hero.short}</th>
           ${weapons.map(([weapon]) => {
             const rank = codex.clears[`${id}:${weapon}`];
             return rank === "shura" ? '<td class="shura-clear">修罗金印</td>' :
               rank === "ronin" ? '<td class="ronin-clear">浪人印</td>' : "<td>未破</td>";
-          }).join("")}</tr>`).join("")}</tbody></table>`;
+          }).join("")}</tr>`).join("")}</tbody></table></div>`;
     }
 
     function drawSouls() {
@@ -872,15 +877,17 @@
       ui.boss.firstElementChild.textContent = name;
       return;
     }
-    if (event === "reinforcement" || event === "enrage") {
+    if (event === "reinforcement" || event === "enrage" || event === "saintFinal") {
       if (event === "reinforcement") {
         const altar = game.bloodAltar && game.round === 2 ? "血战妖坛 · 两名金角精英来袭" : "";
         announce(`第 ${game.round} 阵增援！`, altar, 1.25, "reinforcement");
       } else {
+        const phase = K.bossPhases[id];
         const saint = id === "sword_saint";
-        announce(saint ? "白银剑圣 · 剑意极寒！" : "赤鬼狂化！", "", 1.65, saint ? "saint-enrage" : "");
+        const title = `${K.enemies[id].name} · ${event === "saintFinal" ? phase.final : phase.name}`;
+        announce(title, "", 1.65, saint ? "saint-enrage" : "");
         ui.boss.classList.add("enraged");
-        ui.boss.firstElementChild.textContent = saint ? "白银剑圣 · 剑圣极意" : "赤鬼大将 · 狂化";
+        ui.boss.firstElementChild.textContent = title;
       }
       return;
     }
@@ -897,7 +904,7 @@
       }
       unlockSeal("first_clear");
       if (game.difficulty === "shura") unlockSeal("shura_clear");
-      if (swordSaintWeapons.size === Object.keys(K.weapons).length) unlockSeal("all_weapons");
+      if (swordSaintWeapons.size >= 5) unlockSeal("all_weapons");
     }
     if ((event === "win" || event === "loss") && game.honorEarned) {
       dojo.honor += game.honorEarned;
@@ -1226,13 +1233,17 @@
       ui.health.setAttribute("aria-label", `生命 ${p.hp} 格，护盾 ${p.shield} 格`);
     }
     const capacity = game.capacity;
-    const ammo = `${p.ammo}/${capacity}`;
+    const melee = K.weapons[game.weapon].melee;
+    const ammo = !melee ? `${p.ammo}/${capacity}` :
+      game.weapon === "katana" ? ["连斩 1/3", "连斩 2/3", "剑气!"][p.comboStep] :
+      game.weapon === "nodachi" ? "巨刃劈弹" : "疾影连舞";
     if (ammo !== ammoKey) {
       ammoKey = ammo;
-      ui.magazine.innerHTML = '<i class="round"></i>'.repeat(p.ammo) + '<i class="round spent"></i>'.repeat(capacity - p.ammo);
+      ui.ammo.classList.toggle("melee-stance", Boolean(melee));
+      if (!melee) ui.magazine.innerHTML = '<i class="round"></i>'.repeat(p.ammo) + '<i class="round spent"></i>'.repeat(capacity - p.ammo);
       ui.reloadTrack.hidden = !p.reload;
       if (!p.reload) ui.reloadFill.style.transform = "";
-      ui.magazine.hidden = Boolean(p.reload);
+      ui.magazine.hidden = Boolean(melee || p.reload);
       ui.ammoLabel.textContent = p.reload ? "装弹 0%" : ammo;
     }
     if (p.reload) {
@@ -1306,6 +1317,7 @@
   function stopStick() {
     const id = stickPointer;
     stickPointer = null;
+    bladePointer = null;
     stickX = stickY = 0;
     ui.stick.classList.remove("active");
     stickKnob.style.transform = "";
@@ -1329,7 +1341,17 @@
     const length = Math.max(1, Math.hypot(x, y));
     const dash = dashQueued;
     dashQueued = false;
-    return { x: x / length, y: y / length, dash };
+    let aim = null;
+    if (bladePointer) {
+      const p = game.player;
+      const { x: cameraX, y: cameraY } = game.camera;
+      aim = Math.atan2(bladePointer.y * K.view.h + cameraY - p.y, bladePointer.x * K.view.w + cameraX - p.x);
+    }
+    return { x: x / length, y: y / length, dash, aim, fire: Boolean(bladePointer || keys.has("Space")) };
+  }
+
+  function pointBlade(event) {
+    bladePointer = { x: event.offsetX / width, y: event.offsetY / height };
   }
 
   function pressDash() {
@@ -1376,12 +1398,15 @@
       originX = event.clientX;
       originY = event.clientY;
       stickRadius = K.clamp(Math.min(width, height) * .115, 32, 50);
+      if (K.weapons[game.weapon].melee || game.heroId === "blind_master") pointBlade(event);
     }
     updateStick(event);
     ui.arena.setPointerCapture(stickPointer);
   });
   ui.arena.addEventListener("pointermove", event => {
-    if (event.pointerId === stickPointer) updateStick(event);
+    if (event.pointerId !== stickPointer) return;
+    updateStick(event);
+    if (bladePointer) pointBlade(event);
   });
   for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) {
     ui.arena.addEventListener(name, event => {
@@ -1416,7 +1441,7 @@
     }
     if (mode !== "battle") return;
     if (moveKeys.has(event.code) || dashKeys.has(event.code)) event.preventDefault();
-    if (moveKeys.has(event.code)) keys.add(event.code);
+    if (moveKeys.has(event.code) || event.code === "Space") keys.add(event.code);
     if (dashKeys.has(event.code) && !event.repeat && !game.bossIntro) {
       K.audio.unlock();
       dashQueued = true;

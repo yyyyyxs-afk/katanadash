@@ -32,7 +32,9 @@
   const iaiPalettes = {
     ronin_hero: ["#120a19a6", "#09060ff8", "#fff8da", "#ea873c", "#7b2a3970"],
     kunoichi: ["#20103ca6", "#120620ee", "#fff5ff", "#bb70ff", "#a0239970"],
-    oni_samurai: ["#380e10a6", "#170609f6", "#fff1b7", "#ff6c34", "#801b1270"]
+    oni_samurai: ["#380e10a6", "#170609f6", "#fff1b7", "#ff6c34", "#801b1270"],
+    blind_master: ["#111111ad", "#050505fa", "#ffffff", "#e5e5e5", "#85858580"],
+    onmyoji: ["#121b39a6", "#0b0b24ef", "#fff0dd", "#ff977c", "#424a8c80"]
   };
   const dashTrailInterval = .026;
   const dashRecoverTime = .11;
@@ -43,6 +45,14 @@
   const chronoReach = [0, ...C.chrono_guard.radius];
   const dashGold = "#ffba68";
   const heavyHalfArc = 115 * Math.PI / 360;
+  const katanaDamage = [K.weapons.katana.damage, 40, 56];
+  const katanaSweepRange = 154;
+  const katanaColors = ["#f0f6ff", "#a4e8e0", "#fff7e2"];
+  const cleavableShots = new Set(["orb", "shard", "frost_orb", "homing"]);
+  const bossControlScale = enemy => K.bossPhases[enemy.type] ? .55 : 1;
+  const talismanEffects = new Set(["yin_yang", "talisman_strike", "talisman_burst"]);
+  const bladeEffects = new Set(["weapon_arc", "blade_wave", "dash_mirror", "blind_ultimate", "rend_cross",
+    ...talismanEffects]);
   const isDashEffect = type => type.startsWith("dash_") || type.startsWith("iai_") ||
     type.startsWith("dimension_") || type.startsWith("magma_") ||
     type === "afterimage" || type === "speed_streak" || type === "draw_glint" || type === "arc";
@@ -85,7 +95,7 @@
         charges: 1, recharge: 0, dash: 0, dx: 1, dy: 0, burst: 0,
         stride: 0, moving: false, trailTimer: 0, struck: new Set(),
         dashBuffer: 0, dashRecover: 0, dashTrail: 0, ultimateDash: false, dashStartX: 0, dashStartY: 0,
-        aim: 0, attackAnim: 0, handFlip: 1,
+        aim: 0, attackAnim: 0, handFlip: 1, comboStep: 0, comboTimer: 0, dashParried: 0, windstep: 0,
         scarf: Array.from({ length: 5 }, (_, i) => ({ x: -8 * (i + 1), y: -5 }))
       };
       this.camera = { x: -K.view.w / 2, y: -K.view.h / 2 };
@@ -101,6 +111,7 @@
       this.flames = [];
       this.magma = [];
       this.ultimateQueue = [];
+      this.talismanTraps = [];
       this.emberBursts = [];
       this.emberShots = 0;
       this.kills = 0;
@@ -152,9 +163,12 @@
     }
     get rerollPrice() { return this.rerolls ? 0 : K.rerollCost; }
     get capacity() { return K.weapons[this.weapon].clip; }
-    get maxHealth() { return this.rules.health + this.hero.hpDelta + this.forges.vitality; }
-    get maxShields() { return this.rules.shields + this.hero.shieldDelta; }
-    get dashCooldown() { return R.dashCooldown * this.hero.dashCooldownScale * (1 - .06 * this.forges.agility) * this.resonanceBonus.cooldown; }
+    get maxHealth() { return (this.hero.hp ?? (this.rules.health + this.hero.hpDelta)) + this.forges.vitality; }
+    get maxShields() { return this.hero.shield ?? (this.rules.shields + this.hero.shieldDelta); }
+    get dashCooldown() {
+      return R.dashCooldown * (this.hero.dashCdMul ?? this.hero.dashCooldownScale) *
+        (1 - .06 * this.forges.agility) * this.resonanceBonus.cooldown;
+    }
     get damageScale() {
       return (1 + .07 * this.forges.might) * this.resonanceBonus.damage * (this.trial ? this.trial.affix.damage : 1);
     }
@@ -200,6 +214,7 @@
       this.flames = [];
       this.magma = [];
       this.ultimateQueue = [];
+      this.talismanTraps = [];
       this.emberBursts = [];
       this.enemies = [];
       this.spawns = [];
@@ -208,6 +223,8 @@
       this.player.dashBuffer = this.player.burst = 0;
       this.player.ultimateDash = false;
       this.player.attackAnim = 0;
+      this.player.comboStep = this.player.comboTimer = 0;
+      this.player.windstep = 0;
       this.lockedTarget = null;
       this.stop = this.iaiStop = 0;
       this.round = 0;
@@ -271,7 +288,7 @@
       if (seals) {
         const hp = (68 + this.wave * 9) * this.enemyHp * 1.7;
         this.totems = this.stage.totemSlots.map(([x, y], i) => ({
-          x, y, r: 20, hp, maxHp: hp, pulse: 1.0 + i * .52, spin: i * .8, enraged: false, totem: true
+          x, y, r: 20, hp, maxHp: hp, pulse: 1.0 + i * .52, spin: i * .8, enraged: false, totem: true, rend: 0
         }));
         this.guardTimer = 3.15;
         this.rounds = [{ [mechanic]: 2, [shield]: 1, [support]: 2, archer: 1, elite: 2 }];
@@ -367,14 +384,14 @@
       K.audio.play("reprisal");
     }
 
-    hitTotems(origin, radius, amount) {
+    hitTotems(origin, radius, amount, quiet = false) {
       for (const totem of this.totems) {
         if (totem.hp > 0 && K.dist(origin, totem) <= radius + totem.r &&
-            A.trace(origin.x, origin.y, totem.x, totem.y) === 1) this.damageTotem(totem, amount);
+            A.trace(origin.x, origin.y, totem.x, totem.y) === 1) this.damageTotem(totem, amount, quiet);
       }
     }
 
-    damageTotem(totem, amount) {
+    damageTotem(totem, amount, quiet = false) {
       if (this.phase !== "battle" || this.objectiveTimer || totem.hp <= 0) return;
       totem.hp = Math.max(0, totem.hp - amount);
       this.effect("spark", totem.x, totem.y, .23, totem.r + 10, "#ffd296");
@@ -382,7 +399,7 @@
       this.effect("spark", totem.x, totem.y, .5, 53, "#f18d6a");
       this.shake = Math.max(this.shake, 9);
       this.souls += 6;
-      this.gainIntent(15, true, 0, true);
+      if (!quiet) this.gainIntent(15, true, 0, true);
       K.audio.play("totem_break");
       this.objectiveHit(totem);
     }
@@ -402,6 +419,7 @@
         e.hp = 0;
       }
       this.spawns.length = this.shots.length = this.ultimateQueue.length = this.poisonZones.length = 0;
+      this.talismanTraps.length = 0;
       this.poisonExposure = 0;
       const p = this.player;
       if (p.dash && !A.circleClear(p.x, p.y, p.r)) {
@@ -647,10 +665,10 @@
     bufferedDash(input) {
       const p = this.player;
       if (p.dashBuffer <= 0 || p.dash > 0 || !p.charges || this.ultimateQueue.length) return false;
-      return this.dash(input.x, input.y);
+      return this.dash(input.x, input.y, input.aim);
     }
 
-    dash(mx, my) {
+    dash(mx, my, aim = null) {
       const p = this.player;
       if (this.phase !== "battle" || this.objectiveTimer || this.bossIntro || p.dash > 0 || !p.charges || this.ultimateQueue.length) return false;
       const length = Math.hypot(mx, my);
@@ -666,18 +684,25 @@
       p.burst = this.soulLevel("sakura_split");
       this.refill();
       if (this.intent === 100) {
+        if (this.heroId === "blind_master") {
+          p.face = aim ?? (this.lockedTarget && !length ? angle(p, this.lockedTarget) : p.face);
+        }
         this.castUltimate();
         return true;
       }
       this.startDash();
       p.drawScale = this.echoDamage;
       this.echoDamage = 1;
+      if (this.heroId === "onmyoji") {
+        this.talismanTraps.push({ x: p.x, y: p.y, timer: .42, scale: this.damageScale * p.drawScale });
+      }
       const petal = this.soulLevel("shadow_petal");
       if (petal) this.launchPetals(petal);
       this.effect("dash_burst", p.x, p.y, .24, 42, this.hero.color, p.face);
       this.effect("draw_glint", p.x - p.dy * 8, p.y + p.dx * 8 + 5, .21, 19, this.hero.color, p.face);
-      if (this.heroId === "ronin_hero") {
-        p.drawLine = this.effect("dash_ichimonji", p.x, p.y, .35, 0, this.hero.color, p.face);
+      if (this.heroId === "ronin_hero" || this.heroId === "blind_master") {
+        const line = this.heroId === "blind_master" ? "dash_mirror" : "dash_ichimonji";
+        p.drawLine = this.effect(line, p.x, p.y, .35, 0, this.hero.color, p.face);
       }
       K.audio.play("dash");
       return false;
@@ -687,11 +712,12 @@
       const p = this.player;
       p.dash = R.dashDuration;
       p.dashTrail = dashTrailInterval;
+      p.dashParried = 0;
       p.struck.clear();
       p.trailTimer = 0;
       p.dashStartX = p.x;
       p.dashStartY = p.y;
-      const distance = A.dashDistance(p, p.dx, p.dy, R.dashSpeed * R.dashDuration);
+      const distance = A.dashDistance(p, p.dx, p.dy, R.dashSpeed * R.dashDuration * (this.hero.dashRangeMul ?? 1));
       p.dashSpeed = distance / R.dashDuration;
       p.dashEndX = p.x + p.dx * distance;
       p.dashEndY = p.y + p.dy * distance;
@@ -733,7 +759,8 @@
       const harvest = this.soulLevel("crimson_harvest");
       const radius = spec.radius * (1 + (C.vast_domain.radius[domain] ?? 0));
       const scale = this.damageScale * (1 + (C.vast_domain.damage[domain] ?? 0));
-      const cast = { radius, scale, harvest, kills: 0, x: p.x, y: p.y, direction: p.face };
+      const quiet = this.heroId === "blind_master" || this.heroId === "onmyoji";
+      const cast = { radius, scale, harvest, quiet, kills: 0, x: p.x, y: p.y, direction: p.face };
       this.ultimates++;
       this.intent = this.intentBurst = this.intentIdle = 0;
       this.stop = 0;
@@ -754,6 +781,20 @@
         p.ultimateDash = cast;
         this.startDash();
         this.roninUltimate(p, cast);
+      } else if (this.heroId === "blind_master") {
+        this.bladeWave(cast, cast.direction, 1400, cast.radius, 240 * scale, spec.color, cast);
+      } else if (this.heroId === "onmyoji") {
+        this.clearUltimateShots(cast, cast, false);
+        this.effect("yin_yang", p.x, p.y, 1.2, radius, spec.color);
+        for (const e of this.enemies) {
+          if (e.hp <= 0 || K.dist(cast, e) > radius) continue;
+          if (K.bossPhases[e.type]) e.bound = Math.max(e.bound, 2 * bossControlScale(e));
+          else {
+            e.stun = Math.max(e.stun, 2);
+            e.vx = e.vy = 0;
+          }
+        }
+        for (let i = 0; i < 3; i++) this.ultimateQueue.push({ cast, timer: .36 * (i + 1), talisman: true });
       } else {
         this.clearUltimateShots(cast, cast, false);
         if (this.heroId === "kunoichi") {
@@ -793,7 +834,7 @@
     }
 
     ultimateHit(origin, cast, amount, force, stun = 0) {
-      this.hitTotems(origin, cast.radius, amount * cast.scale);
+      this.hitTotems(origin, cast.radius, amount * cast.scale, true);
       if (this.objectiveTimer) return;
       for (const prop of this.props) {
         if (prop.alive && prop.type === "curse_lantern" && this.inGroundRange(origin, prop, cast.radius + prop.r)) {
@@ -806,7 +847,7 @@
         if (e.hp <= 0 || K.dist(origin, e) > cast.radius) continue;
         if (stun && (this.heroId === "oni_samurai" || e.type === "shield_oni")) {
           e.stage = "idle";
-          e.stun = Math.max(e.stun, stun);
+          e.stun = Math.max(e.stun, stun * bossControlScale(e));
         }
         this.damage(e, amount * cast.scale, origin, force, "ultimate", cast);
         if (this.objectiveTimer) return;
@@ -824,6 +865,22 @@
         entry.timer -= dt;
         if (entry.timer > 0) continue;
         const { cast } = entry;
+        if (entry.talisman) {
+          const targets = [...this.enemies, ...this.totems].filter(body => body.hp > 0);
+          targets.sort((a, b) => K.dist(cast, a) - K.dist(cast, b));
+          const ordered = new Set();
+          for (let i = 0; i < 3 && !this.objectiveTimer && !this.finalBossDown; i++) {
+            const origin = targets.find(body => body.hp > 0 && !ordered.has(body)) ||
+              targets.find(body => body.hp > 0) || cast;
+            ordered.add(origin);
+            const radius = 56 * cast.radius / 270;
+            this.effect("talisman_strike", origin.x, origin.y, .44, radius, "#ff957e");
+            this.talismanHit(origin, radius, 48 * cast.scale, cast);
+          }
+          K.audio.play("talisman_burst");
+          this.shake = Math.max(this.shake, 7);
+          continue;
+        }
         this.ultimateHit(cast, cast, 75, 330);
         this.effect("dimension_shatter", cast.x, cast.y, .62, cast.radius, "#f6baff", cast.direction);
         this.shake = Math.max(this.shake, 14);
@@ -854,17 +911,94 @@
       return this.target(from, e => A.trace(from.x, from.y, e.x, e.y) === 1) || this.target(from, () => true);
     }
 
-    lockTarget() {
+    bladeWave(origin, direction, reach, halfWidth, amount, color, cast = null, weapon = null, noIntent = false) {
+      const dx = Math.cos(direction), dy = Math.sin(direction);
+      const edge = Math.min(dx > 0 ? (A.halfW - origin.x) / dx : dx < 0 ? (-A.halfW - origin.x) / dx : Infinity,
+        dy > 0 ? (A.halfH - origin.y) / dy : dy < 0 ? (-A.halfH - origin.y) / dy : Infinity);
+      const limit = Math.min(reach, edge);
+      const endX = origin.x + dx * limit, endY = origin.y + dy * limit;
+      const length = limit * A.trace(origin.x, origin.y, endX, endY, 0, !weapon);
+      this.effect(cast ? "blind_ultimate" : "blade_wave", origin.x, origin.y, cast ? .56 : .29, length, color, direction).width = halfWidth;
+      const inLine = body => {
+        const x = body.x - origin.x, y = body.y - origin.y;
+        const along = x * dx + y * dy;
+        return along >= 0 && along <= length + body.r && Math.abs(x * dy - y * dx) <= halfWidth + body.r &&
+          A.trace(origin.x, origin.y, body.x, body.y, 0, !weapon) === 1;
+      };
+      if (cast) {
+        for (const shot of this.shots) {
+          if (!shot.live || !shot.hostile || !inLine(shot)) continue;
+          shot.live = false;
+          this.effect("cut", shot.x, shot.y, .24, 17, color, direction);
+        }
+      }
+      for (const body of [...this.enemies, ...this.totems]) {
+        if (body.hp <= 0 || !inLine(body)) continue;
+        if (weapon) this.meleeHit(body, amount, origin, weapon);
+        else this.damage(body, cast && body === this.boss ? 280 * cast.scale : amount, origin, 0,
+          cast ? "ultimate" : noIntent ? "quiet_ultimate" : "dash", cast);
+        if (this.objectiveTimer) return;
+      }
+      for (const prop of this.props) {
+        if (prop.alive && isCurseLantern(prop) && inLine(prop)) this.activate(prop, false, amount);
+      }
+    }
+
+    talismanHit(origin, radius, amount, cast = null) {
+      for (const body of [...this.enemies, ...this.totems]) {
+        if (body.hp <= 0 || !this.inGroundRange(origin, body, radius + body.r)) continue;
+        this.damage(body, amount, origin, 0, cast ? "ultimate" : "dash", cast);
+        if (!cast && !body.totem && body.hp > 0) body.cursed = 2.2;
+        if (this.objectiveTimer) return;
+      }
+      for (const prop of this.props) {
+        if (prop.alive && isCurseLantern(prop) && this.inGroundRange(origin, prop, radius + prop.r)) {
+          this.activate(prop, false, amount);
+        }
+      }
+    }
+
+    updateTalismans(dt) {
+      for (const trap of this.talismanTraps) {
+        trap.timer -= dt;
+        if (trap.timer > 0) continue;
+        this.effect("talisman_burst", trap.x, trap.y, .41, 102, "#ff9f87");
+        K.audio.play("talisman_burst");
+        this.talismanHit(trap, 102, 44 * trap.scale);
+      }
+      this.talismanTraps = this.talismanTraps.filter(trap => trap.timer > 0);
+    }
+
+    lockTarget(aim) {
       const p = this.player;
-      const range = K.weapons[this.weapon].range;
+      const w = K.weapons[this.weapon];
+      const katanaSweep = this.weapon === "katana" && p.comboStep === 2;
+      const range = katanaSweep ? katanaSweepRange : w.range;
       const camera = this.camera;
       const visible = (b, distance) =>
-        distance <= range &&
+        distance <= range + (w.melee ? b.r : 0) &&
         b.x >= camera.x && b.x <= camera.x + K.view.w &&
         b.y >= camera.y && b.y <= camera.y + K.view.h &&
         A.trace(p.x, p.y, b.x, b.y) === 1;
       const canTargetProp = prop => prop.type === "barrel" || isCurseLantern(prop) || prop.type === "cursed_urn" ||
-        (prop.mechanism && !prop.cooldown && this.enemies.length && K.dist(p, prop) < 118);
+        (prop.mechanism && !prop.cooldown && this.enemies.length && K.dist(p, prop) < 118) ||
+        (w.melee && prop.type === "cart" && !prop.moving);
+      if (aim == null && (this.weapon === "nodachi" || katanaSweep)) {
+        this.lockedTarget = this.target(p, (b, d) => !b.totem && visible(b, d));
+        if (this.lockedTarget) return;
+        if (!p.fire && !p.dash) {
+          let nearest = range;
+          for (const s of this.shots) {
+            if (!s.live || !s.hostile || !cleavableShots.has(s.type) ||
+                (p.x - s.x) * s.vx + (p.y - s.y) * s.vy <= 0) continue;
+            const distance = K.dist(p, s);
+            if (distance > nearest || A.trace(p.x, p.y, s.x, s.y) < 1) continue;
+            this.lockedTarget = s;
+            nearest = distance;
+          }
+          if (this.lockedTarget) return;
+        }
+      }
       this.lockedTarget = this.target(p, (b, d) => !b.mechanism && visible(b, d), canTargetProp) ||
         this.target(p, (b, d) => b.mechanism && visible(b, d), canTargetProp);
     }
@@ -887,17 +1021,112 @@
           type, w.color, false, type === "slash" || type === "bow");
         shot.ember = burst;
       }
+      this.splitBlades(aim, w.speed, damage, w.range);
+      p.ammo--;
+      p.fire = this.attackInterval(w);
+      if (!p.ammo) p.reload = this.reloadTime;
+      K.audio.play(this.weapon);
+    }
+
+    attackInterval(w) {
+      return w.interval / ((1 + .07 * this.forges.haste) * this.tempoBoost * (this.warmTimer ? 1.2 : 1));
+    }
+
+    splitBlades(aim, speed, damage, range) {
+      const p = this.player;
       const critical = Boolean(p.burst);
       for (const spread of sakuraSplits[this.soulLevel("sakura_split")]) {
-        this.projectile(p, aim + spread * p.handFlip, w.speed, damage * (critical ? 1.5 : 1), 4,
-          w.range / w.speed, "sakura_blade", "#ffadc8", false, critical);
+        this.projectile(p, aim + spread * p.handFlip, speed, damage * (critical ? 1.5 : 1), 4,
+          range / speed, "sakura_blade", "#ffadc8", false, critical);
       }
       if (critical) this.effect("draw_glint", p.x, p.y - 10, .22, 18, "#ff9fc6", aim);
       p.burst = 0;
-      p.ammo--;
-      p.fire = w.interval / ((1 + .07 * this.forges.haste) * this.tempoBoost * (this.warmTimer ? 1.2 : 1));
-      if (!p.ammo) p.reload = this.reloadTime;
-      K.audio.play(this.weapon);
+    }
+
+    swingBlade(aim, w) {
+      const p = this.player;
+      const weapon = this.weapon;
+      const step = p.comboStep;
+      const finisher = weapon === "katana" && step === 2;
+      const amount = (weapon === "katana" ? katanaDamage[step] : w.damage) * this.damageScale;
+      const range = finisher ? katanaSweepRange : w.range;
+      const halfArc = (finisher ? 150 : w.arc) * Math.PI / 360;
+      const color = weapon === "katana" ? katanaColors[step] : w.color;
+      p.aim = aim;
+      p.attackAnim = 1;
+      p.handFlip = weapon === "katana" ? (step === 1 ? -1 : 1) : -p.handFlip;
+      if (!p.moving) p.face = aim;
+      if (weapon === "katana") {
+        p.comboStep = (step + 1) % 3;
+        p.comboTimer = 1.1;
+      }
+      p.fire = this.attackInterval(w);
+      const slash = this.effect("weapon_arc", p.x, p.y, w.swing, range, color, aim);
+      slash.halfArc = halfArc;
+      slash.side = p.handFlip;
+      K.audio.play(w.sound);
+      const inArc = (body, padding = 0) => K.dist(p, body) <= range + padding &&
+        Math.abs(angleDelta(aim, angle(p, body))) <= halfArc && A.trace(p.x, p.y, body.x, body.y) === 1;
+      if (weapon === "nodachi" || finisher) {
+        for (const shot of this.shots) {
+          if (!shot.live || !shot.hostile || !cleavableShots.has(shot.type) || !inArc(shot)) continue;
+          shot.live = false;
+          if (!shot.noIntent) this.gainIntent(finisher ? 3 : 5, true, 0, true);
+          this.effect("spark", shot.x, shot.y, .26, 23, "#ffdd91");
+          K.audio.play("blade_parry");
+        }
+      }
+      let impact = null;
+      for (const body of [...this.enemies, ...this.totems]) {
+        if (body.hp <= 0 || !inArc(body, body.r)) continue;
+        if (this.meleeHit(body, amount, p, weapon)) impact ??= body;
+        if (this.objectiveTimer) return;
+      }
+      for (const prop of this.props) {
+        if (!prop.alive || !inArc(prop, prop.r)) continue;
+        this.activate(prop, false, amount, aim);
+        if (this.phase !== "battle" || this.objectiveTimer) return;
+        impact ??= prop;
+      }
+      if (this.soulLevel("ember_blast") && ++this.emberShots % 3 === 0 && impact) {
+        this.emberBurst({ x: impact.x, y: impact.y }, "melee");
+        if (this.objectiveTimer) return;
+      }
+      this.splitBlades(aim, 680, amount, range);
+      if (finisher) this.bladeWave(p, aim, 360, 14, 42 * this.damageScale, color, null, weapon);
+    }
+
+    meleeHit(body, amount, origin, weapon) {
+      if (body.type === "shield_oni") {
+        const front = Math.cos(angleDelta(body.face, angle(body, origin)));
+        if (front >= shieldFront && weapon === "nodachi") {
+          body.stun = Math.max(body.stun, .45);
+          body.stage = "idle";
+        } else if (front >= shieldFront && !body.stun) {
+          this.effect("ricochet", body.x, body.y, .18, 21, "#fff9e8", angle(body, origin));
+          K.audio.play("clang");
+          return false;
+        }
+        if (front <= -shieldFront) amount = this.backstab(body, amount);
+      }
+      if (weapon === "wakizashi" && !body.totem && ++body.rend === 3) {
+        body.rend = 0;
+        amount += 46 * this.damageScale;
+        const p = this.player;
+        p.windstep = .8;
+        if (p.recharge > 0) {
+          p.recharge = Math.max(0, p.recharge - .30);
+          if (!p.recharge) this.recoverDash();
+        }
+        this.effect("rend_cross", body.x, body.y, .31, body.r + 20, "#ff618a");
+      }
+      if (!body.totem) {
+        this.gainIntent(1.4);
+        if (!K.bossPhases[body.type]) body.stun = Math.max(body.stun, .1);
+      }
+      this.damage(body, amount, origin, K.bossPhases[body.type] ? 0 : weapon === "nodachi" ? 220 : 160, "melee_hit");
+      if (!body.totem && body.hp > 0 && this.soulLevel("soul_reap")) body.marks = Math.min(3, body.marks + 1);
+      return true;
     }
 
     projectile(origin, direction, speed, damage, r, life, type, color, hostile, piercing = false, spin = 0) {
@@ -905,7 +1134,7 @@
       const vy = Math.sin(direction) * speed;
       const shot = {
         x: origin.x, y: origin.y, vx, vy, speed, damage, r, life, type, color, hostile, piercing, spin,
-        hit: new Set(), live: true, target: null
+        hit: new Set(), live: true, target: null, noIntent: false
       };
       this.shots.push(shot);
       return shot;
@@ -920,6 +1149,7 @@
       if (critical) this.effect("text", shot.x, shot.y - 32, .85, 0, "#ffd1a3", 0, "完美狙反!");
       blade.target = target;
       blade.cast = cast;
+      blade.noIntent = shot.noIntent;
     }
 
     parry(shot) {
@@ -929,6 +1159,10 @@
       this.reflectShot(shot, cast ? cast.scale : this.damageScale, cast || null);
       this.souls += 2;
       if (cast) return;
+      if (this.heroId === "blind_master" && p.dash) {
+        if (!shot.noIntent) p.dashParried = 1;
+        else if (!p.dashParried) p.dashParried = -1;
+      }
       this.parries++;
       this.parryChain = Math.min(6, this.parryChain + 1);
       this.maxParryChain = Math.max(this.maxParryChain, this.parryChain);
@@ -936,12 +1170,12 @@
       if (this.parryChain === 4) this.onChange("seal", "parry_chain4");
       this.parryChainTimer = 1.8;
       const trialParry = this.trial ? this.trial.affix.parry : 1;
-      this.gainIntent(26 * trialParry, false, this.heroId === "kunoichi" && this.parryChain > 1 ? 5 : 0);
+      if (!shot.noIntent) this.gainIntent(26 * trialParry, false, this.heroId === "kunoichi" && this.parryChain > 1 ? 5 : 0);
       const thunder = this.soulLevel("thunder_counter");
       const aegis = this.soulLevel("aegis_parry");
       const chrono = this.soulLevel("chrono_guard");
       if (thunder) {
-        this.gainIntent(C.thunder_counter.intent[thunder - 1], true);
+        if (!shot.noIntent) this.gainIntent(C.thunder_counter.intent[thunder - 1], true);
         const struck = new Set();
         let from = shot;
         for (let i = 0; i < thunder; i++) {
@@ -949,16 +1183,17 @@
           if (!e) break;
           this.effect("chain", from.x, from.y, .24, K.dist(from, e), "#ad82fc", angle(from, e));
           this.effect("bolt", e.x, e.y, .34, 30, "#e4caff");
-          this.damage(e, C.thunder_counter.damage[thunder - 1] * this.damageScale, from, 0, "thunder");
+          this.damage(e, C.thunder_counter.damage[thunder - 1] * this.damageScale, from, 0,
+            shot.noIntent ? "quiet_ultimate" : "thunder");
           if (this.objectiveTimer || this.phase !== "battle") return;
-          if (!e.totem && !isCurseLantern(e)) e.stun = Math.max(e.stun, 1);
+          if (!e.totem && !isCurseLantern(e)) e.stun = Math.max(e.stun, bossControlScale(e));
           struck.add(e);
           from = e;
         }
         if (struck.size) K.audio.play("thunder");
       }
       if (aegis === 3 && p.shield === this.maxShields) {
-        this.gainIntent(24, true);
+        if (!shot.noIntent) this.gainIntent(24, true);
         this.effect("ring", p.x, p.y, .4, 110, "#a6e8ff");
         for (const e of this.enemies) {
           if (e.hp > 0 && K.dist(p, e) <= 110) this.pushEnemy(e, p, 480, false);
@@ -1002,7 +1237,7 @@
       for (const totem of this.totems) {
         if (totem.hp <= 0 || p.struck.has(totem) || !reach(totem, p.r + totem.r + 8)) continue;
         p.struck.add(totem);
-        this.damageTotem(totem, strike);
+        this.damageTotem(totem, strike, Boolean(cast));
       }
       if (this.objectiveTimer) return;
       const frost = cast ? -1 : this.soulLevel("frost_step") - 1;
@@ -1010,7 +1245,7 @@
       for (const e of this.enemies) {
         if (e.hp <= 0) continue;
         if (frost >= 0 && reach(e, C.frost_step.radius[frost])) {
-          e.frozen = Math.max(e.frozen, C.frost_step.time[frost]);
+          e.frozen = Math.max(e.frozen, C.frost_step.time[frost] * bossControlScale(e));
         }
         if (flame && e.flameHit > 0 && e.infernoUntil <= this.time && reach(e, p.r + e.r + 8)) {
           this.igniteFlame(e);
@@ -1041,7 +1276,7 @@
       for (const prop of this.props) {
         if (prop.alive && !p.struck.has(prop) && reach(prop, p.r + prop.r + 7)) {
           p.struck.add(prop);
-          this.activate(prop, true, strike);
+          this.activate(prop, true, strike, null, Boolean(cast));
           if (this.objectiveTimer || this.phase !== "battle") return;
         }
       }
@@ -1054,6 +1289,15 @@
       const frost = this.soulLevel("frost_step") - 1;
       if (frost >= 0) this.effect("ring", p.x, p.y, .35, C.frost_step.radius[frost], "#a3dfff");
       if (this.soulLevel("shadow_petal")) this.shadowTimer = 1.6;
+      if (this.heroId === "blind_master") {
+        if (p.dashParried) {
+          this.effect("text", p.x, p.y - 32, .75, 0, color, 0, "明镜剑气!");
+          this.bladeWave(p, p.face, 360, 18, 68 * scale, color, null, null, p.dashParried < 0);
+        }
+        K.audio.play("sheathe");
+        return;
+      }
+      if (this.heroId === "onmyoji") return;
       if (this.heroId === "ronin_hero") {
         const targets = this.enemies.filter(e => e.hp > 0 && p.struck.has(e));
         for (const e of targets) {
@@ -1120,6 +1364,8 @@
 
     updatePlayer(dt, input) {
       const p = this.player;
+      const w = K.weapons[this.weapon];
+      p.windstep = Math.max(0, p.windstep - dt);
       p.inv = Math.max(0, p.inv - dt);
       if (p.shield < this.maxShields) {
         p.shieldTimer += dt;
@@ -1137,7 +1383,11 @@
         if (p.reload <= 0) this.refill();
       }
       p.fire = Math.max(0, p.fire - dt);
-      p.attackAnim = Math.max(0, p.attackAnim - dt / K.weapons[this.weapon].swing);
+      p.attackAnim = Math.max(0, p.attackAnim - dt / w.swing);
+      if (p.comboTimer > 0) {
+        p.comboTimer = Math.max(0, p.comboTimer - dt);
+        if (!p.comboTimer) p.comboStep = 0;
+      }
       if (this.bufferedDash(input)) return true;
       p.moving = Boolean(input.x || input.y);
       if (p.dash > 0) {
@@ -1155,7 +1405,7 @@
           p.y = p.dashEndY;
         }
         const color = p.ultimateDash ? dashGold : this.hero.color;
-        if (!p.ultimateDash && this.heroId === "ronin_hero") {
+        if (!p.ultimateDash && (this.heroId === "ronin_hero" || this.heroId === "blind_master")) {
           const dx = p.x - p.dashStartX;
           const dy = p.y - p.dashStartY;
           p.drawLine.radius = Math.hypot(dx, dy);
@@ -1188,6 +1438,7 @@
           p.trailTimer = .038;
         }
         if (!p.dash) {
+          if (w.melee) p.fire = 0;
           p.dashRecover = 1;
           this.effect("dash_brake", p.x, p.y, .19, 29, color, p.face);
           if (p.ultimateDash) {
@@ -1217,13 +1468,19 @@
         const chilled = !this.warmTimer && this.frostZones.some(zone => this.inGroundRange(zone, p, zone.radius));
         const cursed = this.props.some(prop => prop.alive && prop.type === "curse_lantern" && this.inGroundRange(prop, p, 130));
         const poisoned = this.poisonZones.some(zone => this.inGroundRange(zone, p, zone.radius));
-        const speed = R.speed * this.hero.speedScale * (1 + .04 * this.forges.agility) * this.tempoBoost *
-          (this.trial ? this.trial.affix.speed : 1) * (chilled ? .65 : 1) * (cursed ? .78 : 1) * (poisoned ? .82 : 1);
+        const speed = R.speed * (this.hero.speedMul ?? this.hero.speedScale) * (1 + .04 * this.forges.agility) * this.tempoBoost *
+          (this.trial ? this.trial.affix.speed : 1) * (chilled ? .65 : 1) * (cursed ? .78 : 1) *
+          (poisoned ? .82 : 1) * (p.windstep ? 1.14 : 1);
         A.move(p, input.x * speed * dt, input.y * speed * dt);
       }
       this.updateScarf(dt);
-      this.lockTarget();
-      if (this.lockedTarget && !p.fire && !p.reload) this.shoot();
+      this.lockTarget(input.aim);
+      if (w.melee) {
+        if (!p.dash && !p.fire && (this.lockedTarget || input.fire)) {
+          const aim = input.aim ?? (this.lockedTarget ? angle(p, this.lockedTarget) : p.face);
+          this.swingBlade(aim, w);
+        }
+      } else if (this.lockedTarget && !p.fire && !p.reload) this.shoot();
       return false;
     }
 
@@ -1279,7 +1536,8 @@
     damage(e, amount, origin, force = 0, source = "player", cast = null) {
       if (this.phase !== "battle" || this.objectiveTimer || e.hp <= 0) return;
       if (e.totem) {
-        this.damageTotem(e, amount * (source === "prop" ? this.resonanceBonus.damage : 1));
+        this.damageTotem(e, amount * (source === "prop" ? this.resonanceBonus.damage : 1),
+          source === "ultimate" || source === "quiet_ultimate");
         return;
       }
       if (isCurseLantern(e)) {
@@ -1288,21 +1546,28 @@
       }
       const frost = e.frozen > 0 ? C.frost_step.bonus[this.soulLevel("frost_step") - 1] : 0;
       const propBoost = source === "prop" ? this.resonanceBonus.damage : 1;
-      const piercing = source === "execute" || source === "spike";
-      const ward = e.ward && !piercing ? .55 : 1;
-      e.hp = Math.max(0, e.hp - (source === "spike" ? amount : amount * (1 + frost) * propBoost * ward));
+      const piercing = source === "execute" || source === "spike" || (cast && this.heroId === "blind_master");
+      const guarded = e.type === "hime" && e.enraged && this.enemies.some(ally => ally.hp > 0 && ally.bossGuard === e);
+      const ward = (e.ward || guarded) && !piercing ? .55 : 1;
+      const curse = e.cursed ? 1.25 : 1;
+      e.hp = Math.max(0, e.hp - (source === "spike" ? amount : amount * (1 + frost) * propBoost * ward * curse));
       e.hitFlash = .19;
       if (force) this.pushEnemy(e, origin, force, cast && this.heroId === "oni_samurai");
       if (cast && this.heroId === "ronin_hero") {
         this.effect("iai_hit", e.x, e.y, .32, e.r + 16, "#fff4da", angle(origin, e));
       } else this.effect("spark", e.x, e.y, .23, e.r + 10, cast ? this.hero.ultimate.color : e.color);
       if (e.hp) {
-        if (!e.enraged && ((e.type === "boss" && e.hp < e.maxHp * .55) ||
-            (e.type === "sword_saint" && e.hp < e.maxHp * .5))) this.enrage(e);
+        if (e === this.boss) {
+          if (!e.enraged && e.hp < e.maxHp * .55) this.enrage(e);
+          if (e.type === "sword_saint" && !e.finalForm && e.hp < e.maxHp * .25) this.saintFinal(e);
+        }
         return;
       }
       const boss = e === this.boss;
       if (boss) {
+        for (const guard of this.enemies) {
+          if (guard.bossGuard === e) guard.hp = 0;
+        }
         this.bossesDefeatedThisRun++;
         if (this.finalBossDown) this.ultimateQueue.length = 0;
         this.iaiHero = cast ? this.heroId : "ronin_hero";
@@ -1315,7 +1580,8 @@
         if (!cast) K.audio.play("sheathe");
       } else if (!cast) this.effect("ring", e.x, e.y, .3, e.r + 17, "#ce6256");
       if (e.affix === "split") {
-        this.zones.push({ type: "split", x: e.x, y: e.y, radius: 55, timer: .42, total: .42, hostile: true, rng: e.rng });
+        this.zones.push({ type: "split", x: e.x, y: e.y, radius: 55, timer: .42, total: .42,
+          hostile: true, rng: e.rng, noIntent: source === "ultimate" || source === "quiet_ultimate" });
       }
       if (e === this.boss && !this.endless) this.onChange("bossSlain", e.type);
       if (e === this.boss && !this.finalBossDown) {
@@ -1333,14 +1599,18 @@
         if (tier >= 0 && cast.kills === C.crimson_harvest.kills[tier]) {
           const p = this.player;
           p.hp = Math.min(this.maxHealth, p.hp + 1);
-          this.gainIntent(C.crimson_harvest.intent[tier], true);
+          if (!cast.quiet && source !== "quiet_ultimate") this.gainIntent(C.crimson_harvest.intent[tier], true);
           this.effect("text", p.x, p.y - 30, .72, 0, "#ffaac6", 0, "血樱收割");
         }
       }
       if (source === "dash" || cast) this.player.recharge *= .5;
-      if (source !== "ultimate") this.gainIntent(9 + (source === "prop" ? 8 : 0));
+      if (source !== "ultimate" && source !== "quiet_ultimate") {
+        this.gainIntent(source === "melee_hit" ? 9 * 1.4 : source === "prop" ? 17 : 9);
+      }
       if (this.soulLevel("ember_blast")) {
-        this.emberBursts.push({ origin: e, source: source === "ultimate" ? "ultimate" : "player" });
+        this.emberBursts.push({ origin: e, source: cast && cast.quiet ? "quiet_ultimate" :
+          source === "melee_hit" ? "melee" :
+          source === "ultimate" || source === "quiet_ultimate" || source === "melee" ? source : "player" });
       }
       if (e.markedTarget) this.objectiveHit(e);
     }
@@ -1369,10 +1639,17 @@
       this.shake = Math.max(this.shake, radius * .09);
       for (const e of this.enemies) {
         if (e === origin || e.hp <= 0 || K.dist(origin, e) > radius + e.r) continue;
+        if (source === "melee" && A.trace(origin.x, origin.y, e.x, e.y) < 1) continue;
         if (e.type === "shield_oni") e.stun = Math.max(e.stun, 1.2);
+        if (source === "melee") {
+          e.burnTicks = 3;
+          e.burnTimer = .3;
+          e.burnDamage = damage * .18;
+        }
         this.damage(e, damage, origin, force, source);
       }
-      if (source !== "enemy") this.hitTotems(origin, radius, damage * (source === "prop" ? this.resonanceBonus.damage : 1));
+      if (source !== "enemy") this.hitTotems(origin, radius, damage * (source === "prop" ? this.resonanceBonus.damage : 1),
+        source === "ultimate" || source === "quiet_ultimate");
       if (source === "enemy" && K.dist(origin, this.player) <= radius + this.player.r) this.hurt();
       K.audio.play("blast");
     }
@@ -1381,27 +1658,30 @@
       this.zones.push({ x: target.x, y: target.y, radius: 35, timer: delay, total: delay, hostile: false, source, damage });
     }
 
-    activate(prop, dash = false, damage = dash ? R.dashDamage * this.damageScale : 0) {
+    activate(prop, dash = false, damage = dash ? R.dashDamage * this.damageScale : 0, swing = null, noIntent = false) {
       if (!prop.alive || this.objectiveTimer || this.phase !== "battle") return;
       if (prop.type === "barrel") {
         prop.hp -= damage;
         if (dash || prop.hp <= 0) {
           prop.alive = false;
-          this.blast(prop, 125, 85, 425, "#ff8b48", "prop");
+          this.blast(prop, 125, 85, 425, "#ff8b48", noIntent ? "quiet_ultimate" : "prop");
         }
       } else if (prop.type === "cart") {
-        if (!dash) return;
+        if (!dash && (swing === null || prop.moving)) return;
         prop.moving = true;
-        prop.vx = this.player.dx * 580;
-        prop.vy = this.player.dy * 580;
+        prop.noIntent = noIntent;
+        prop.vx = (dash ? this.player.dx : Math.cos(swing)) * 580;
+        prop.vy = (dash ? this.player.dy : Math.sin(swing)) * 580;
         K.audio.play("cart");
+      } else if (prop.type === "spike_trap" && swing !== null) {
+        if (prop.cycle < 3.38) prop.cycle = 3.38 - .001;
       } else if (prop.type === "curse_lantern" || prop.type === "cursed_urn") {
         prop.hp = Math.max(0, prop.hp - damage);
         if (prop.hp) return;
         prop.alive = false;
         if (prop.type === "cursed_urn") {
           this.poisonZones.push({ x: prop.x, y: prop.y, radius: 84, life: 4.5 });
-          this.blast(prop, 95, 55, 320, "#a0d55a", "prop");
+          this.blast(prop, 95, 55, 320, "#a0d55a", noIntent ? "quiet_ultimate" : "prop");
           if (this.inGroundRange(prop, this.player, 95 + this.player.r) && !this.player.dash) this.hurt();
           K.audio.play("curse_burst");
         } else {
@@ -1409,6 +1689,7 @@
           K.audio.play("totem_break");
         }
       } else if (prop.mechanism && !prop.cooldown) {
+        const source = noIntent ? "quiet_ultimate" : "prop";
         prop.cooldown = 16;
         if (prop.type === "brazier") {
           const radius = 240;
@@ -1418,9 +1699,9 @@
           this.frostZones = this.frostZones.filter(zone => K.dist(prop, zone) > radius + zone.radius);
           this.zones = this.zones.filter(zone => zone.type !== "frost_strike" || K.dist(prop, zone) > radius);
           for (const e of this.enemies) {
-            if (e.hp > 0 && K.dist(prop, e) <= radius) this.damage(e, 45, prop, 490, "prop");
+            if (e.hp > 0 && K.dist(prop, e) <= radius) this.damage(e, 45, prop, 490, source);
           }
-          this.hitTotems(prop, radius, 45 * this.resonanceBonus.damage);
+          this.hitTotems(prop, radius, 45 * this.resonanceBonus.damage, noIntent);
           this.warmTimer = 4;
           this.effect("flame_wave", prop.x, prop.y, .55, radius, "#ffb16d");
           this.effect("text", this.player.x, this.player.y - 36, 1, 0, "#ffcc90", 0, "炽火暖身");
@@ -1434,17 +1715,17 @@
           }
           for (const e of this.enemies) {
             if (e.hp <= 0 || K.dist(prop, e) > radius) continue;
-            e.stun = Math.max(e.stun, 1.1);
-            this.damage(e, 38, prop, 620, "prop");
+            e.stun = Math.max(e.stun, 1.1 * bossControlScale(e));
+            this.damage(e, 38, prop, 620, source);
           }
-          this.hitTotems(prop, radius, 38 * this.resonanceBonus.damage);
+          this.hitTotems(prop, radius, 38 * this.resonanceBonus.damage, noIntent);
           this.effect("sakura_gale", prop.x, prop.y, .58, radius, "#ffa3be");
           K.audio.play("gale");
           return;
         }
         if (prop.type === "shrine") {
           this.bulletTime = 2.6;
-          this.gainIntent(18, true);
+          if (!noIntent) this.gainIntent(18, true);
           this.effect("ring", prop.x, prop.y, .6, 128, "#ee7363");
           this.effect("text", this.player.x, this.player.y - 33, .85, 0, "#ffc19c", 0, "见切 · 剑意 +18");
           K.audio.play("shrine");
@@ -1455,12 +1736,12 @@
           this.effect("chain", prop.x, prop.y, .46, K.dist(prop, paired), "#aa62ff", angle(prop, paired));
           for (const e of this.enemies) {
             if (e.hp <= 0 || K.segmentDistance(prop.x, prop.y, paired.x, paired.y, e.x, e.y) > 28) continue;
-            e.stun = Math.max(e.stun, 1.2);
-            this.damage(e, 55, prop, 0, "prop");
+            e.stun = Math.max(e.stun, 1.2 * bossControlScale(e));
+            this.damage(e, 55, prop, 0, source);
           }
           for (const t of this.totems) {
             if (t.hp > 0 && K.segmentDistance(prop.x, prop.y, paired.x, paired.y, t.x, t.y) <= 28 + t.r) {
-              this.damage(t, 55, prop, 0, "prop");
+              this.damage(t, 55, prop, 0, source);
             }
           }
           K.audio.play("chain");
@@ -1474,7 +1755,7 @@
         const liveTotems = this.totems.filter(t => t.hp > 0);
         for (let i = 0; i < 5; i++) {
           const point = i < liveTotems.length ? liveTotems[i] : clustered.length ? clustered[i % clustered.length].e : prop;
-          this.lightning(point, .15 + i * .105, "prop");
+          this.lightning(point, .15 + i * .105, source);
         }
       }
     }
@@ -1492,6 +1773,8 @@
           }
         }
         if (!p.moving) continue;
+        const source = p.noIntent ? "quiet_ultimate" : "prop";
+        const boost = p.noIntent ? this.resonanceBonus.damage : 1;
         const ax = p.x, ay = p.y;
         const clear = A.sweep(p, p.vx * dt, p.vy * dt);
         for (const e of this.enemies) {
@@ -1499,18 +1782,18 @@
           if (K.segmentDistance(ax, ay, p.x, p.y, e.x, e.y) > p.r + e.r) continue;
           p.hit.add(e);
           if (e.type === "shield_oni") e.stun = Math.max(e.stun, 1.2);
-          this.damage(e, 65, p, 450, "prop");
+          this.damage(e, 65 * boost, p, 450, source);
           if (this.objectiveTimer) return;
         }
         for (const t of this.totems) {
           if (t.hp <= 0 || p.hit.has(t) || K.segmentDistance(ax, ay, p.x, p.y, t.x, t.y) > p.r + t.r) continue;
           p.hit.add(t);
-          this.damage(t, 90, p, 0, "prop");
+          this.damage(t, 90 * boost, p, 0, source);
           if (this.objectiveTimer) return;
         }
         if (!clear) {
           p.alive = false;
-          this.blast(p, 75, 35, 230, "#e8ac72", "prop");
+          this.blast(p, 75, 35 * boost, 230, "#e8ac72", source);
           K.audio.play("cart");
           if (this.objectiveTimer) return;
         }
@@ -1518,12 +1801,12 @@
     }
 
     enemyStrike(x, y, delay, type) {
-      const point = A.groundPoint(x, y);
+      const point = A.groundPoint(x, y, type === "frost_strike" || type === "lightning_strike" ? strikeRadius : 0);
       this.zones.push({ ...point, radius: strikeRadius, timer: delay, total: delay, hostile: true, type });
     }
 
-    leaveFrost(x, y) {
-      this.frostZones.push({ ...A.groundPoint(x, y), radius: 46, life: 2.4 });
+    leaveFrost(x, y, life = 2.4) {
+      this.frostZones.push({ ...A.groundPoint(x, y), radius: 46, life });
     }
 
     inGroundRange(origin, body, radius) {
@@ -1571,18 +1854,19 @@
         if (zone.timer > 0) continue;
         if (split) {
           const offset = (zone.rng ?? this.rng)() * TAU;
-          for (let i = 0; i < 6; i++) this.hostile(zone, offset + i * TAU / 6, 315, "orb");
+          for (let i = 0; i < 6; i++) this.hostile(zone, offset + i * TAU / 6, 315, "orb").noIntent = zone.noIntent;
           this.effect("ring", zone.x, zone.y, .34, zone.radius, K.eliteAffixes.split.color);
           continue;
         }
         const frost = zone.type === "frost_strike";
+        const thunder = zone.type === "drum_strike" || zone.type === "lightning_strike";
         this.effect("bolt", zone.x, zone.y, .34, zone.radius,
-          frost ? frostColor : zone.type === "drum_strike" ? "#d7a1ff" : zone.hostile ? "#ff625a" : "#e4caff").bounded = true;
-        if (frost) this.leaveFrost(zone.x, zone.y);
+          frost ? frostColor : thunder ? "#d7a1ff" : zone.hostile ? "#ff625a" : "#e4caff").bounded = true;
+        if (frost) this.leaveFrost(zone.x, zone.y, 2.2);
         this.shake = Math.max(this.shake, 6);
         K.audio.play(frost ? "frost_cast" : "thunder");
         if (zone.hostile) {
-          const reach = frost || zone.type === "drum_strike" ? zone.radius : zone.radius + this.player.r;
+          const reach = frost || thunder ? zone.radius : zone.radius + this.player.r;
           if (this.inGroundRange(zone, this.player, reach)) this.hurt();
           if (this.phase !== "battle") break;
         } else {
@@ -1590,9 +1874,10 @@
             if (e.hp <= 0 || !this.inGroundRange(zone, e, zone.radius + e.r)) continue;
             this.damage(e, zone.damage, zone, 70, zone.source);
             if (this.objectiveTimer) return;
-            e.stun = Math.max(e.stun, 1.2);
+            e.stun = Math.max(e.stun, 1.2 * bossControlScale(e));
           }
-          this.hitTotems(zone, zone.radius, zone.damage * (zone.source === "prop" ? this.resonanceBonus.damage : 1));
+          this.hitTotems(zone, zone.radius, zone.damage * (zone.source === "prop" ? this.resonanceBonus.damage : 1),
+            zone.source === "quiet_ultimate");
           if (this.objectiveTimer) return;
         }
       }
@@ -1633,10 +1918,10 @@
           e.stun = Math.max(e.stun, .9);
           if (shot.type === "bow") e.stage = "idle";
         }
-        if (front <= -shieldFront) amount = this.backstab(e, amount, Boolean(shot.cast));
+        if (front <= -shieldFront) amount = this.backstab(e, amount, Boolean(shot.cast) || shot.noIntent);
       }
-      if (shot.cast) this.damage(e, amount, shot, 105, "ultimate", shot.cast);
-      else this.damage(e, amount, shot, shot.type === "parry" ? 105 : 34);
+      if (shot.cast) this.damage(e, amount, shot, 105, shot.noIntent ? "quiet_ultimate" : "ultimate", shot.cast);
+      else this.damage(e, amount, shot, shot.type === "parry" ? 105 : 34, shot.noIntent ? "quiet_ultimate" : "player");
       const reap = this.soulLevel("soul_reap") && shot.type !== "parry" && shot.type !== "petal";
       if (reap && e.hp > 0) e.marks = Math.min(3, e.marks + 1);
       if (shot.type === "chain") this.chainStrike(e, 16 * shot.damage / K.weapons.chain.damage, reap);
@@ -1732,7 +2017,7 @@
             s.live = false;
           } else if (urn) {
             s.live = false;
-            this.activate(urn, false, s.type === "bullet" ? 26 : 13);
+            this.activate(urn, false, s.type === "bullet" ? 26 : 13, null, s.noIntent);
           }
           if (this.objectiveTimer || this.phase !== "battle") return;
         } else {
@@ -1749,7 +2034,8 @@
           }
           for (const prop of this.props) {
             if (!prop.alive || prop.type === "cart" || prop.type === "spike_trap") continue;
-            if ((s.type === "parry" || s.type === "petal") && prop.type !== "curse_lantern" && prop.type !== "cursed_urn") continue;
+            if ((s.type === "parry" || s.type === "petal") && prop.type !== "curse_lantern" && prop.type !== "cursed_urn" &&
+                !(s.cast && prop.type === "barrel")) continue;
             const t = this.hitFriendly(s, prop, x, y);
             if (t !== Infinity) hits.push({ body: prop, t, prop: true });
           }
@@ -1758,9 +2044,9 @@
             const body = hit.body;
             if (hit.prop ? !body.alive : body.hp <= 0) continue;
             s.hit.add(body);
-            if (hit.prop) this.activate(body, false, s.damage);
+            if (hit.prop) this.activate(body, false, s.damage, null, s.noIntent || Boolean(s.cast));
             else if (hit.totem) {
-              this.damageTotem(body, s.damage);
+              this.damageTotem(body, s.damage, s.noIntent || Boolean(s.cast));
               if (!this.objectiveTimer && s.type === "chain") {
                 this.chainStrike(body, 16 * s.damage / K.weapons.chain.damage, this.soulLevel("soul_reap"));
               }
@@ -1804,14 +2090,17 @@
       const hp = base.hp * this.enemyHp * (spawn.markedTarget ? 1.65 * (3.5 + Math.min(2, this.wave * .1)) : spawn.elite ? 1.85 : 1);
       const affix = spawn.elite ? (spawn.affix ?? eliteAffixes[Math.floor(rng() * eliteAffixes.length)]) : "";
       const swift = affix === "swift" ? 1.25 : 1;
-      const attackRate = swift * (spawn.markedTarget ? 1.16 : 1) * (spawn.bloodRage ? 1.25 : 1);
+      const attackRate = swift * (spawn.markedTarget ? 1.16 : 1) * (spawn.bloodRage ? 1.25 : 1) *
+        (K.bossPhases[spawn.type] ? 1.15 : 1);
       const e = {
         ...spawn, hp, maxHp: hp, affix, attackRate, color: base.color,
         speed: base.speed * this.enemySpeed * swift * (spawn.bloodRage ? 1.22 : 1), spikeCooldown: 0,
         face: angle(spawn, this.player), turn: 0, vx: 0, vy: 0,
-        cooldown: (spawn.type === "shadow_ninja" ? 1.5 + rng() * 1.7 : .35 + rng() * .85) / (this.tempo * attackRate),
+        cooldown: (spawn.type === "shadow_ninja" ? 1.5 + rng() * 1.7 : .35 + rng() * .85) /
+          (this.tempo * (K.bossPhases[spawn.type] ? 1 : attackRate)),
         hitFlash: 0, stun: 0, frozen: 0, flameHit: 0, magmaHit: 0, infernoUntil: 0, marks: 0, attack: 0, wind: 0, windTotal: 0,
-        stage: "idle", combo: 0, aim: 0, rushHit: false, stride: 0, waypoint: null, enraged: false, ward: 0
+        stage: "idle", combo: 0, aim: 0, rushHit: false, stride: 0, waypoint: null, enraged: false, ward: 0,
+        rend: 0, cursed: 0, bound: 0, burnTicks: 0, burnTimer: 0, burnDamage: 0, finalForm: false
       };
       this.enemies.push(e);
       this.onChange("seen", e.type);
@@ -1821,11 +2110,15 @@
         if (!this.bossIntroPlayed) {
           this.bossIntroPlayed = true;
           this.bossIntro = { key: e.type, timer: .88, total: .88 };
+          this.talismanTraps.length = 0;
+          this.fx = this.fx.filter(fx => !talismanEffects.has(fx.type));
+          this.ultimateQueue = this.ultimateQueue.filter(entry => !entry.talisman);
           this.shake = Math.max(this.shake, 7);
           K.audio.play("boss_intro");
         }
         this.onChange("boss");
       }
+      return e;
     }
 
     walk(e, target, dt, speed = e.speed) {
@@ -1855,43 +2148,64 @@
 
     hostile(origin, aim, speed, type) {
       const r = type === "arrow" ? 4 : type === "moon" ? 8 : 6;
-      this.projectile(origin, aim, speed, 1, r, 2.15, type, "#fa565a", true);
+      return this.projectile(origin, aim, speed, 1, r, 2.15, type, "#fa565a", true);
     }
 
     enrage(e) {
+      const { name, speed, guard, color } = K.bossPhases[e.type];
       e.enraged = true;
+      e.attackRate *= speed;
       e.stage = "idle";
       e.attack = 0;
       e.cooldown = .4;
       this.shake = Math.max(this.shake, 22);
       this.flash = .38;
       const saint = e.type === "sword_saint";
-      const color = saint ? frostColor : "#ff6554";
       if (saint) {
         this.iaiHero = "ronin_hero";
         this.iaiFlash = iaiFlashTime;
       }
       this.effect("ring", e.x, e.y, .65, 110, color);
-      this.effect("text", e.x, e.y - 56, 1.15, 0, color, 0, saint ? "剑圣极意" : "赤鬼狂化！");
-      for (const type of saint ? ["snow_fox", "snow_fox"] : ["shield_oni", "shield_oni", "shadow_ninja"]) {
-        const candidate = this.spawnPoint(type);
-        const point = this.spawnClear(candidate) ? candidate : this.relocateSpawn(candidate);
-        this.spawnEnemy({ ...point, type, elite: false });
-        this.effect("ring", point.x, point.y, .45, 43, color);
-      }
+      this.effect("text", e.x, e.y - 56, 1.15, 0, color, 0, name);
+      for (let i = 0; i < 2; i++) this.spawnBossGuard(e, guard, color);
       K.audio.play(saint ? "frost_cast" : "thunder");
       this.onChange("enrage", e.type);
     }
 
+    spawnBossGuard(boss, type, color, elite = false) {
+      const point = this.spawnPoint(type, elite);
+      this.spawnEnemy({ ...point, type, elite, bossGuard: boss });
+      this.effect("ring", point.x, point.y, .45, 43, color);
+    }
+
+    saintFinal(e) {
+      e.finalForm = true;
+      const { final, guard, color } = K.bossPhases[e.type];
+      this.spawnBossGuard(e, guard, color, true);
+      this.effect("ring", e.x, e.y, .72, 145, color);
+      this.effect("text", e.x, e.y - 62, 1.35, 0, color, 0, final);
+      const heading = angle(e, this.player);
+      for (let i = 0; i < 12; i++) {
+        const spin = i % 2 ? 1 : -1;
+        this.projectile(e, heading + i * TAU / 12, spin > 0 ? 390 : 310,
+          1, 8, 2.1, "frost_blade", color, true, false, spin * .8);
+      }
+      this.shake = Math.max(this.shake, 25);
+      this.flash = .38;
+      K.audio.play("frost_cast");
+      this.onChange("saintFinal", e.type);
+    }
+
     bossFan(e, side) {
-      const origin = {
+      const edge = {
         x: e.x - Math.sin(e.aim) * 23 * side,
         y: e.y + Math.cos(e.aim) * 23 * side
       };
-      const count = e.enraged ? 5 : 4;
+      const origin = A.circleClear(edge.x, edge.y, 8) && A.trace(e.x, e.y, edge.x, edge.y) === 1 ? edge : e;
+      const count = e.enraged ? 6 : 5;
       const speed = side > 0 ? 350 : 435;
       for (let i = -count; i <= count; i++) {
-        const aim = e.aim - side * .16 + i * (e.enraged ? .135 : .17);
+        const aim = e.aim - side * .16 + i * .18;
         this.hostile(origin, aim, speed, "moon");
         if (e.enraged) this.hostile(origin, aim + side * .065, speed + 135, "moon");
       }
@@ -1946,39 +2260,37 @@
         e.attack++;
         return;
       }
-      e.wind -= dt;
+      e.wind -= dt * e.attackRate;
       if (e.wind > 0) return;
       if (e.stage === "sakura_blink") {
-        const origins = [{ x: e.x, y: e.y }];
         const destination = e.destination;
+        const origin = { x: e.x, y: e.y };
         if (K.dist(destination, player) >= 110) {
           e.x = destination.x;
           e.y = destination.y;
           e.waypoint = null;
           e.vx = e.vy = 0;
-          origins.push(e);
+          this.effect("sakura_gale", e.x, e.y, .42, 75, "#ffa0bc");
         }
         e.destination = null;
         e.face = angle(e, player);
-        for (const origin of origins) {
-          const offset = origin === e ? TAU / 16 : 0;
-          for (let i = 0; i < 8; i++) {
-            this.projectile(origin, e.aim + offset + i * TAU / 8, 245, 1, 6, 2.15, "sakura", "#ffa0bc", true);
-          }
-          this.effect("sakura_gale", origin.x, origin.y, .42, 75, "#ffa0bc");
+        const heading = angle(origin, player);
+        for (const spread of [-.24, 0, .24]) {
+          this.projectile(origin, heading + spread, 285, 1, 6, 2.15, "sakura", "#ffa0bc", true);
         }
+        this.effect("sakura_gale", origin.x, origin.y, .42, 75, "#ffa0bc");
         K.audio.play("gale");
       } else {
         const first = e.stage === "sakura_fan";
         for (let i = 0; i < 9; i++) {
           const aim = e.aim + (i - 4) * .15 + (first ? -.038 : .038);
           this.projectile(e, aim, 300 + Math.min(i, 8 - i) * 15 + (first ? 0 : 10),
-            1, 6, 2.15, "sakura", "#ff8eb3", true);
+            1, 6, 2.15, "sakura", "#ff8eb3", true, false, first ? .64 : -.64);
         }
         K.audio.play("fan");
         if (first) {
           e.stage = "sakura_cross";
-          e.wind = .26;
+          e.wind = e.windTotal = .26;
           return;
         }
       }
@@ -1987,26 +2299,27 @@
     }
 
     minibossStep(e, dt, distance, player) {
+      const attackStep = dt * e.attackRate;
       if (e.stage === "rush") {
         this.effect("violet_trail", e.x, e.y, .18, 37, "#a96aff", e.aim);
-        this.rushStep(e, dt, lightningReach, player);
+        this.rushStep(e, attackStep, lightningReach, player);
         if (e.wind > 0) return;
         if (--e.combo) {
           e.stage = "lightning_wind";
-          e.wind = e.windTotal = .16;
+          e.wind = e.windTotal = .12;
           e.face = e.aim = angle(e, player);
           return;
         }
       } else if (e.stage === "lightning_charge") {
-        e.wind -= dt;
+        e.wind -= attackStep;
         if (e.wind <= 0) {
           e.stage = "lightning_wind";
-          e.wind = e.windTotal = .16;
+          e.wind = e.windTotal = .12;
           e.face = e.aim = angle(e, player);
         }
         return;
       } else if (e.stage === "lightning_wind") {
-        e.wind -= dt;
+        e.wind -= attackStep;
         if (e.wind <= 0) {
           e.stage = "rush";
           e.wind = e.windTotal = .18 / this.tempo;
@@ -2015,12 +2328,18 @@
         }
         return;
       } else if (e.stage === "lightning_ring") {
-        e.wind -= dt;
+        e.wind -= attackStep;
         if (e.wind > 0) return;
-        for (let index = 0; index < 12; index++) {
+        for (let index = 0; index < 14; index++) {
           const outer = index % 2;
-          this.projectile(e, e.aim + index * TAU / 12, outer ? 305 : 238, 1, outer ? 8 : 6,
+          this.projectile(e, e.aim + index * TAU / 14, outer ? 305 : 238, 1, outer ? 8 : 6,
             2.15, outer ? "moon" : "orb", "#d1aaff", true, false, outer ? .92 : -.92);
+        }
+        for (const direction of [-1, 1]) {
+          const heading = e.aim + direction * Math.PI / 2;
+          const x = player.x + Math.cos(heading) * 82;
+          const y = player.y + Math.sin(heading) * 82;
+          this.enemyStrike(x, y, .62 / e.attackRate, "lightning_strike");
         }
         this.effect("ring", e.x, e.y, .35, 78, "#b985ff");
         K.audio.play("thunder");
@@ -2041,46 +2360,52 @@
 
     bossStep(e, dt, d, p) {
       const tempo = this.tempo;
+      const attackStep = dt * e.attackRate;
       if (e.stage === "rush") {
-        this.rushStep(e, dt, 228, p);
+        this.rushStep(e, attackStep, 228, p);
         if (e.wind <= 0) {
           e.stage = "idle";
-          e.cooldown = (e.enraged ? .75 : 1) / tempo;
+          e.cooldown = 1 / tempo;
         }
       } else if (e.stage === "casting") {
-        e.wind -= dt;
+        e.wind -= attackStep;
         if (e.wind > 0) return;
         if (e.combo === 0) {
           this.bossFan(e, 1);
           e.stage = "cross";
-          e.wind = (e.enraged ? .18 : .24) / tempo;
+          e.wind = e.windTotal = .24 / tempo;
           return;
         }
         if (e.combo === 1) {
           const count = e.enraged ? 5 : 3;
           const heading = angle(e, p);
+          for (let i = 0; i < 12; i++) {
+            const turn = i % 2 ? 1 : -1;
+            this.projectile(e, heading + i * TAU / 12, turn > 0 ? 380 : 330, 1, 8, 2.15,
+              "orb", "#ff8857", true, false, turn * 1.25);
+          }
           for (let i = 0; i < count; i++) {
             const aim = heading + i * (e.enraged ? .45 : 2.4);
             const offset = i * (e.enraged ? 31 : 43);
             const x = K.clamp(p.x + Math.cos(aim) * offset, -A.halfW + 57, A.halfW - 57);
             const y = K.clamp(p.y + Math.sin(aim) * offset, -A.halfH + 57, A.halfH - 57);
-            const delay = (.56 + i * (e.enraged ? .17 : .22)) / tempo;
+            const delay = (.56 + i * .22) / (tempo * e.attackRate);
             this.zones.push({ x, y, radius: 57, timer: delay, total: delay, hostile: true });
           }
           e.stage = "idle";
-          e.cooldown = (e.enraged ? 1.15 : 1.35) / tempo;
+          e.cooldown = 1.35 / tempo;
         } else {
           e.stage = "rush";
-          e.windTotal = e.wind = (e.enraged ? .30 : .43) / tempo;
+          e.windTotal = e.wind = .43 / tempo;
           e.rushHit = false;
           K.audio.play("dash");
         }
       } else if (e.stage === "cross") {
-        e.wind -= dt;
+        e.wind -= attackStep;
         if (e.wind <= 0) {
           this.bossFan(e, -1);
           e.stage = "idle";
-          e.cooldown = (e.enraged ? .75 : .95) / tempo;
+          e.cooldown = .95 / tempo;
         }
       } else if (e.cooldown <= 0) {
         e.combo = e.attack++ % 3;
@@ -2088,12 +2413,12 @@
         e.aim = angle(e, p);
         e.face = e.aim;
         const wind = e.combo === 2 ? .82 : .48;
-        e.windTotal = e.wind = wind / (tempo * (e.enraged ? 1.24 : 1));
+        e.windTotal = e.wind = wind / tempo;
       } else if (d > 155 || A.trace(e.x, e.y, p.x, p.y) < 1) this.walk(e, p, dt);
     }
 
     saintStep(e, dt, distance, player) {
-      const tempo = e.enraged ? 1.25 : 1;
+      const attackStep = dt * e.attackRate;
       if (e.stage === "idle") {
         if (distance > 335 || A.trace(e.x, e.y, player.x, player.y) < 1) {
           this.walk(e, player, dt);
@@ -2103,19 +2428,19 @@
         e.aim = e.face = angle(e, player);
         const move = e.attack++ % 3;
         if (move === 0) {
-          e.combo = e.enraged ? 4 : 3;
+          e.combo = e.enraged ? 5 : 3;
           e.stage = "saint_wind";
-          e.wind = e.windTotal = .48 / tempo;
+          e.wind = e.windTotal = .48;
         } else {
           e.stage = move === 1 ? "saint_rain" : "saint_wave";
-          e.wind = e.windTotal = (move === 1 ? .55 : .8) / tempo;
+          e.wind = e.windTotal = move === 1 ? .55 : .8;
         }
         K.audio.play("frost_cast");
         return;
       }
       if (e.stage === "saint_rush") {
         this.effect("violet_trail", e.x, e.y, .12, 31, frostColor, e.aim);
-        this.rushStep(e, dt, saintReach, player);
+        this.rushStep(e, attackStep, saintReach, player);
         if (this.phase !== "battle" || e.wind > 0) return;
         for (const offset of [-1.38, -.70, .70, 1.38]) {
           this.projectile(e, e.aim + offset, 420, 1, 8, 1.55, "frost_blade", frostColor, true);
@@ -2123,15 +2448,15 @@
         if (--e.combo) {
           e.stage = "saint_wind";
           e.aim = e.face = angle(e, player);
-          e.wind = e.windTotal = .32 / tempo;
+          e.wind = e.windTotal = .32;
           return;
         }
       } else {
-        e.wind -= dt;
+        e.wind -= attackStep;
         if (e.wind > 0) return;
         if (e.stage === "saint_wind") {
           e.stage = "saint_rush";
-          e.wind = e.windTotal = .25 / tempo;
+          e.wind = e.windTotal = .25;
           e.rushHit = false;
           K.audio.play("dash");
           return;
@@ -2143,7 +2468,7 @@
             const reach = i ? 91 + i % 2 * 16 : 0;
             const x = player.x + Math.cos(aim) * reach;
             const y = player.y + Math.sin(aim) * reach;
-            this.enemyStrike(x, y, (.68 + i * .075) / tempo, "frost_strike");
+            this.enemyStrike(x, y, (.68 + i * .075) / e.attackRate, "frost_strike");
           }
           for (let i = 0; i < 8; i++) {
             this.projectile(e, e.aim + i * TAU / 8, 280, 1, 7, 2.1, "ice_crystal", frostColor, true, false, i % 2 ? 1.1 : -1.1);
@@ -2163,7 +2488,7 @@
         K.audio.play("frost_cast");
       }
       e.stage = "idle";
-      e.cooldown = .94 / (this.tempo * tempo);
+      e.cooldown = .94 / this.tempo;
     }
 
     specialEnemyStep(e, dt, distance, clear, player) {
@@ -2246,13 +2571,26 @@
 
     updateEnemies(worldStep) {
       const p = this.player;
-      const dt = worldStep * this.enemyTimeScale;
+      const step = worldStep * this.enemyTimeScale;
       for (const e of this.enemies) {
         if (e.hp <= 0 || this.phase !== "battle") continue;
         e.hitFlash = Math.max(0, e.hitFlash - worldStep);
         e.ward = Math.max(0, e.ward - worldStep);
         e.stun = Math.max(0, e.stun - worldStep);
         e.frozen = Math.max(0, e.frozen - worldStep);
+        const dt = step * (e.cursed ? .65 : 1) * (e.bound ? .35 : 1);
+        e.cursed = Math.max(0, e.cursed - worldStep);
+        e.bound = Math.max(0, e.bound - worldStep);
+        if (e.burnTicks) {
+          e.burnTimer -= worldStep;
+          if (e.burnTimer <= 0) {
+            e.burnTimer += .3;
+            e.burnTicks--;
+            this.damage(e, e.burnDamage, e, 0, "melee");
+            if (this.objectiveTimer) return;
+            if (!e.hp) continue;
+          }
+        }
         e.flameHit = Math.max(0, e.flameHit - worldStep);
         if (e.vx || e.vy) {
           const decay = A.move(e, e.vx * dt, e.vy * dt) ? Math.exp(-10 * dt) : 0;
@@ -2278,7 +2616,7 @@
         }
         if (e.stun > 0 || e.frozen > 0) continue;
         const d = K.dist(e, p);
-        e.cooldown = Math.max(0, e.cooldown - dt);
+        e.cooldown = Math.max(0, e.cooldown - dt * (K.bossPhases[e.type] ? e.attackRate : 1));
         if (e.type === "hime") {
           this.himeStep(e, dt, d, p);
           continue;
@@ -2388,6 +2726,8 @@
       }
       this.chronoTimer = this.bulletTime = this.warmTimer = 0;
       this.ultimateQueue.length = this.magma.length = this.emberBursts.length = 0;
+      this.talismanTraps.length = 0;
+      this.fx = this.fx.filter(fx => !bladeEffects.has(fx.type));
       this.frostZones.length = this.zones.length = this.shots.length = this.spawns.length = 0;
       this.bloodAltar = false;
       for (const e of this.enemies) {
@@ -2398,6 +2738,7 @@
       this.intentBurst = this.iaiStop = 0;
       this.player.dash = this.player.dashRecover = this.player.dashTrail = 0;
       this.player.ultimateDash = false;
+      this.player.windstep = 0;
       if (result === "blessing") {
         this.cameraZoom = this.iaiFlash = this.shake = 0;
         this.fx = this.fx.filter(fx => !isDashEffect(fx.type));
@@ -2500,6 +2841,8 @@
       const airborne = p.dash > 0;
       if (this.updatePlayer(dt, input)) return;
       if (this.phase !== "battle" || this.objectiveTimer) return;
+      if (this.talismanTraps.length) this.updateTalismans(dt);
+      if (this.objectiveTimer) return;
       this.updateProps(dt);
       if (this.objectiveTimer) return;
       this.updateZones(dt);
@@ -2624,7 +2967,29 @@
     const impact = Math.sin(progress * Math.PI * .65);
     ctx.save();
     ctx.rotate(progress ? p.aim : p.face);
-    if (weapon === "kunai") {
+    if (K.weapons[weapon].melee) {
+      const paired = weapon === "wakizashi";
+      const length = paired ? 24 : weapon === "nodachi" ? 64 : 43;
+      const guard = weapon === "nodachi" ? "#e8b865" : "#b4a17e";
+      for (const side of paired ? [-1, 1] : [p.handFlip]) {
+        const swinging = progress && side === p.handFlip;
+        ctx.save();
+        ctx.translate(swinging ? 13 : 8, side * (paired ? 9 : 5));
+        ctx.rotate(side * (swinging ? 1.25 - 2.65 * progress : .62));
+        oval(ctx, -1, 0, 5.1, 3.7, "#edbf92");
+        shape(ctx, "#241d2a", -9, -2.5, 6, -2, 6, 2, -9, 2.5);
+        oval(ctx, 5, 0, 2.4, 5.1, guard);
+        ctx.beginPath();
+        ctx.moveTo(7, -2.6);
+        ctx.quadraticCurveTo(length * .68, -2, length, -6);
+        ctx.quadraticCurveTo(length * .86, 2.5, 7, 2.1);
+        ctx.closePath();
+        ctx.fillStyle = "#b0bfce";
+        ctx.fill();
+        shape(ctx, "#fffaf0", 7, 0, length * .7, -.7, length, -6, length * .83, .9, 7, 1.8);
+        ctx.restore();
+      }
+    } else if (weapon === "kunai") {
       for (const side of [-1, 1]) {
         const flick = side === p.handFlip ? impact : 0;
         ctx.save();
@@ -2820,7 +3185,25 @@
   }
 
   function heroArmor(ctx, hero, edge, ghost = false) {
-    if (hero === "kunoichi") {
+    if (hero === "blind_master" || hero === "onmyoji") {
+      const blind = hero === "blind_master";
+      const cloth = ghost ? edge : blind ? "#242731" : "#3f4e91";
+      shape(ctx, "#171927", -9, -10, 9, -10, 15, 9, 7, 13, -7, 13, -15, 9);
+      shape(ctx, cloth, -9, -9, 8, -9, 14, 8, 6, 11, -7, 11, -13, 7);
+      shape(ctx, blind ? "#58606c" : "#e1e8fb", -8, -9, -4, -9, 1, 0, 5, -9, 9, -8, 6, 2, -1, 5);
+      for (const side of [-1, 1]) {
+        ctx.save();
+        ctx.scale(side, 1);
+        shape(ctx, cloth, 7, -9, 15, -6, blind ? 17 : 22, 6, 12, 10, 7, 5);
+        shape(ctx, blind ? "#616b78" : "#d4dfff", 13, 5, blind ? 16 : 21, 4, blind ? 17 : 22, 6, 12, 10);
+        ctx.restore();
+      }
+      shape(ctx, blind ? "#949da4" : "#bd8a65", -10, 5, 11, 3, 10, 6, -10, 8);
+      if (blind) {
+        shape(ctx, "#8995a2", -24, 15, -25, 11, 7, 4, 10, 7, -22, 16);
+        shape(ctx, "#e1e7e8", -23, 12, 7, 5, 7, 6, -23, 14);
+      }
+    } else if (hero === "kunoichi") {
       shape(ctx, "#21152e", -8, -10, 6, -10, 9, -3, 5, 5, 10, 10, -9, 11, -5, 3, -10, -5);
       shape(ctx, edge, -8, -10, -3, -9, 4, 4, 7, 5, -5, 6, -3, 1);
       shape(ctx, ghost ? edge : "#9e355f", -7, 3, 6, 2, 7, 6, -7, 7);
@@ -2843,7 +3226,21 @@
   }
 
   function heroHead(ctx, hero, edge, wave) {
-    if (hero === "kunoichi") {
+    if (hero === "blind_master") {
+      shape(ctx, "#a5acb7", -6, -22, -18, -24, -28, -13 + wave, -34, -6 + wave, -24, -8 + wave, -15, -16, -6, -16);
+      shape(ctx, "#e5e8ed", -8, -22, -18, -22, -31, -8 + wave, -24, -12 + wave, -15, -19);
+      oval(ctx, 0, -14, 9, 10, "#c59e89");
+      shape(ctx, "#b5bac2", -10, -16, -8, -22, -3, -25, 5, -24, 11, -19, 8, -14, 1, -17, -5, -16);
+      shape(ctx, "#fffef2", -10, -16, 9, -16, 10, -12, -9, -11);
+      shape(ctx, "#d5dce5", -8, -14, -13, -15, -23, -11 + wave, -14, -12, -25, -7 + wave, -12, -10, -7, -12);
+    } else if (hero === "onmyoji") {
+      oval(ctx, 0, -14, 9, 9, "#e4ba9f");
+      shape(ctx, "#111627", -10, -17, -6, -22, -5, -34, 3, -38, 7, -29, 7, -22, 13, -17, 8, -15, -8, -15);
+      shape(ctx, "#39435e", -6, -21, -2, -34, 3, -35, 4, -21);
+      shape(ctx, "#b39b7f", -9, -18, 11, -19, 12, -17, -8, -16);
+      oval(ctx, -3, -12, 1.5, .8, "#1b213e");
+      oval(ctx, 4, -12, 1.5, .8, "#1b213e");
+    } else if (hero === "kunoichi") {
       shape(ctx, "#21142c", -4, -23, -12, -28, -22, -24 + wave, -27, -16 + wave, -17, -20 + wave, -9, -19);
       shape(ctx, edge, -9, -24, -16, -24, -30, -19 + wave, -36, -20 + wave, -30, -15 + wave, -17, -19);
       oval(ctx, 0, -14, 10, 10, "#22182e");
@@ -2954,6 +3351,16 @@
     if (ronin) roninHead(ctx, p.ultimateDash, crouch, direction, time);
     else heroHead(ctx, hero, edge, Math.sin(time * (crouch ? 32 : 11)) * (crouch ? 5 : 2));
     ctx.restore();
+    if (hero === "onmyoji") {
+      for (const side of [0, Math.PI]) {
+        const phase = time * 1.6 + side;
+        ctx.save();
+        ctx.translate(Math.cos(phase) * 28, -12 + Math.sin(phase) * 12);
+        ctx.rotate(.24 * Math.sin(phase));
+        talismanPaper(ctx);
+        ctx.restore();
+      }
+    }
     const capacity = game.capacity;
     const gap = capacity > 12 ? 3.8 : 5;
     for (let i = 0; i < capacity; i++) {
@@ -3155,6 +3562,22 @@
     const stretch = 1 + e.hitFlash * 1.9;
     const flip = Math.cos(e.face) < 0 ? -1 : 1;
     oval(ctx, 0, 9, e.r + 1, e.r * .53, "#08080caf");
+    if (e.cursed || e.bound) {
+      ctx.save();
+      ctx.translate(0, 8);
+      ctx.scale(1, .57);
+      ctx.rotate(-time * 2);
+      const radius = e.r + 8;
+      ctx.strokeStyle = "#fb806d";
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 4; i++) {
+        ctx.rotate(Math.PI / 2);
+        ctx.beginPath();
+        ctx.arc(0, 0, radius, .12, 1.13);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
     if (e.affix) {
       const { label, color } = K.eliteAffixes[e.affix];
       ctx.strokeStyle = color;
@@ -3381,7 +3804,8 @@
     }
     for (const zone of g.zones) warningRing(ctx, zone.x, zone.y, zone.radius, 1 - zone.timer / zone.total,
       zone.type === "split" ? K.eliteAffixes.split.color :
-        zone.type === "frost_strike" ? frostColor : zone.type === "drum_strike" ? "#cb86ff" : zone.hostile ? "#fb4e55" : "#ba72ef");
+        zone.type === "frost_strike" ? frostColor : zone.type === "drum_strike" || zone.type === "lightning_strike" ?
+          "#cb86ff" : zone.hostile ? "#fb4e55" : "#ba72ef");
     for (const e of g.enemies) {
       if (e.hp <= 0) continue;
       if (e.stage === "special_wind") {
@@ -3957,18 +4381,104 @@
     }
   }
 
+  function talismanPaper(ctx) {
+    ctx.shadowColor = "#ff7059";
+    ctx.shadowBlur = 9;
+    shape(ctx, "#ffd49b", -4, -8, 4, -9, 4, 6, -4, 8);
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = "#a43838";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(-2, -4);
+    ctx.lineTo(2, -4);
+    ctx.moveTo(0, -6);
+    ctx.lineTo(0, 4);
+    ctx.moveTo(-2, 0);
+    ctx.lineTo(2, 2);
+    ctx.stroke();
+  }
+
+  function talismanSeal(ctx, radius, turn, color) {
+    ctx.save();
+    ctx.rotate(turn);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, 0, TAU);
+    ctx.moveTo(radius * .82, 0);
+    ctx.arc(0, 0, radius * .82, 0, TAU);
+    ctx.stroke();
+    for (let i = 0; i < 8; i++) {
+      ctx.rotate(TAU / 8);
+      ctx.save();
+      ctx.translate(radius * .91, 0);
+      ctx.rotate(Math.PI / 2);
+      talismanPaper(ctx);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
   function effects(ctx, list, ground) {
     for (const fx of list) {
       const onGround = fx.type === "afterimage" || fx.type === "dash_burst" || fx.type === "dash_brake" ||
-        fx.type === "magma_fissure";
+        fx.type === "magma_fissure" || fx.type === "yin_yang";
       if (onGround !== ground || fx.life <= 0) continue;
       const t = 1 - fx.life / fx.total;
       const r = fx.radius;
       ctx.save();
-      if (fx.bounded || fx.type === "magma_fissure") A.clipOpen(ctx);
+      if (fx.bounded || fx.type === "magma_fissure" || bladeEffects.has(fx.type)) A.clipOpen(ctx);
       ctx.translate(fx.x, fx.y);
       ctx.globalAlpha = 1 - t;
-      if (fx.type === "chain" || fx.type === "violet_trail") {
+      if (fx.type === "weapon_arc") {
+        ctx.rotate(fx.direction);
+        ctx.scale(1, fx.side);
+        const progress = Math.min(1, .26 + t * 2.9);
+        const end = fx.halfArc * (2 * progress - 1);
+        moonRibbon(ctx, r + 3, 30 * (1 - t), -fx.halfArc, end, "#11141d");
+        moonRibbon(ctx, r, 19 * (1 - t), -fx.halfArc, end, fx.color);
+        moonRibbon(ctx, r - 2, 4 * (1 - t), -fx.halfArc, end, "#ffffff");
+      } else if (fx.type === "blade_wave" || fx.type === "blind_ultimate") {
+        ctx.rotate(fx.direction);
+        const absolute = fx.type === "blind_ultimate";
+        const end = r * (absolute ? 1 : Math.min(1, .35 + t * 3.4));
+        const start = end * t * (absolute ? .12 : .62);
+        bladeTrace(ctx, start, end, fx.width * (1 - t) * 1.15, "#181820", "#121218");
+        bladeTrace(ctx, start, end, fx.width * (1 - t), "#ffffff", fx.color);
+        if (absolute) {
+          ctx.translate(end * .37, 0);
+          bladeStar(ctx, 29 * (1 - t), "#fff7d9");
+        }
+      } else if (fx.type === "rend_cross") {
+        ctx.rotate(Math.PI / 4);
+        for (const side of [-1, 1]) {
+          bladeTrace(ctx, -r, r, 6 * (1 - t), "#ffeeee", fx.color);
+          ctx.rotate(side * Math.PI / 2);
+        }
+        bladeStar(ctx, r * .62 * (1 - t), fx.color);
+      } else if (fx.type === "yin_yang") {
+        oval(ctx, 0, 0, r, r, "#39447265");
+        talismanSeal(ctx, r, t * 3, fx.color);
+        ctx.rotate(t * 3);
+        const mark = r * .36;
+        oval(ctx, 0, 0, mark, mark, "#ffe4b7");
+        ctx.fillStyle = "#251936";
+        ctx.beginPath();
+        ctx.arc(0, 0, mark, -Math.PI / 2, Math.PI / 2);
+        ctx.fill();
+        oval(ctx, 0, -mark / 2, mark / 2, mark / 2, "#251936");
+        oval(ctx, 0, mark / 2, mark / 2, mark / 2, "#ffe4b7");
+        oval(ctx, 0, -mark / 2, mark * .11, mark * .11, "#ffe4b7");
+        oval(ctx, 0, mark / 2, mark * .11, mark * .11, "#251936");
+      } else if (fx.type === "talisman_strike" || fx.type === "talisman_burst") {
+        shockRing(ctx, r * (.32 + .68 * t), t, fx.color);
+        talismanSeal(ctx, r * (.53 + .47 * t), t, fx.color);
+        if (fx.type === "talisman_strike") {
+          ctx.rotate(-Math.PI / 2);
+          electricArc(ctx, r * 2.3, fx.color, 1 + t * 2);
+        }
+        bladeStar(ctx, r * .38 * (1 - t), "#ffdeb6");
+      } else if (fx.type === "chain" || fx.type === "violet_trail") {
         ctx.rotate(fx.direction);
         if (fx.type === "violet_trail") ctx.translate(-r, 0);
         electricArc(ctx, r, fx.color, t * 8);
@@ -3999,6 +4509,10 @@
           ctx.lineTo(r * .91, side * 1.3);
           ctx.stroke();
         }
+      } else if (fx.type === "dash_mirror" && r > 0) {
+        ctx.rotate(fx.direction);
+        bladeTrace(ctx, 0, r, 8 * (1 - t), "#ffffff", "#aeb8c3");
+        bladeTrace(ctx, 0, r, 2.8 * (1 - t), "#ffffff", "#f5f5f5");
       } else if (fx.type === "dash_mark" || fx.type === "dash_sever") {
         const sever = fx.type === "dash_sever";
         ctx.rotate(fx.direction);
@@ -4137,6 +4651,12 @@
     ink.addColorStop(.45, center);
     ink.addColorStop(1, rim);
     ctx.save();
+    if (hero === "blind_master" && age < .11) {
+      ctx.globalCompositeOperation = "saturation";
+      ctx.fillStyle = "#808080";
+      ctx.fillRect(0, 0, w, h);
+      ctx.globalCompositeOperation = "source-over";
+    }
     ctx.globalAlpha = .9 * (time / iaiFlashTime) ** .72;
     ctx.fillStyle = ink;
     ctx.fillRect(0, 0, w, h);
@@ -4323,6 +4843,13 @@
         ctx.restore();
       }
       warnings(ctx, game);
+      for (const trap of game.talismanTraps) {
+        warningRing(ctx, trap.x, trap.y, 102, 1 - trap.timer / .42, "#ff9d86");
+        ctx.save();
+        ctx.translate(trap.x, trap.y);
+        talismanSeal(ctx, 81, time * 1.75, "#ffbb8e");
+        ctx.restore();
+      }
       ctx.restore();
       for (const flame of game.flames) {
         ctx.globalAlpha = Math.min(1, flame.life);

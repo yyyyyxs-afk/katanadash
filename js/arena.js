@@ -279,8 +279,8 @@
     return point;
   }
 
-  function groundPoint(x, y) {
-    return projectPoint(x, y, 4, stage.walls);
+  function groundPoint(x, y, radius = 0) {
+    return radius ? projectPoint(x, y, radius, stage.terrain) : projectPoint(x, y, 4, stage.walls);
   }
 
   function fissureReach(body, dx, dy) {

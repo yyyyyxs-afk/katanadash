@@ -539,8 +539,8 @@ h1 {
 }
 .interlude .choice:first-child { border-color: #c07154; background: linear-gradient(160deg, #532a32, #261b27); }
 .interlude .choice span { overflow-wrap: anywhere; line-height: 1.45; }
-.weapon-select #panel { width: min(94%, 1080px); padding-inline: min(2.65cqw, 32px); }
-.weapon-select #choices { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: min(.85cqw, 12px); }
+.weapon-select #panel { width: min(94%, 1080px); padding: min(1.25cqw, 18px) min(2.65cqw, 32px); }
+.weapon-select #choices { grid-auto-flow: row; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: min(.7cqw, 9px); }
 .weapon-select.locked-kit #choices { grid-template-columns: minmax(0, 1fr); width: min(100%, 310px); margin-inline: auto; }
 .weapon-select.locked-kit .weapon-card {
   width: 100%;
@@ -565,12 +565,22 @@ h1 {
   transition: transform .16s ease, border-color .16s ease, box-shadow .16s ease;
 }
 .choice:hover, .choice:focus-visible { transform: translateY(-.36cqw); border-color: var(--gold-line); box-shadow: 0 .55cqw 1.2cqw #0008; }
-.weapon-card svg { width: 8.9cqw; max-width: 100%; height: auto; color: #c7eee0; filter: drop-shadow(0 2px 3px #0009); }
+.weapon-card svg { width: clamp(46px, 6.1cqw, 78px); max-width: 100%; height: auto; color: #c7eee0; filter: drop-shadow(0 2px 3px #0009); }
 .weapon-card:nth-child(2) svg { color: #e8f8ed; }
 .weapon-card:nth-child(3) svg { color: var(--gold); }
 .weapon-card:nth-child(4) svg { color: #ffd88a; }
 .weapon-card:nth-child(5) svg { color: #c2a6ff; }
+.weapon-card:nth-child(6) svg { color: #f1f7ff; }
+.weapon-card:nth-child(7) svg { color: #fff0c1; }
+.weapon-card:nth-child(8) svg { color: #fddde9; }
 .choice .weapon-tag { color: var(--gold); letter-spacing: .07em; white-space: nowrap; }
+.melee-card .weapon-tag {
+  padding: 0 .55em;
+  border: 1px solid #8e6050;
+  border-radius: 3px;
+  background: #462833;
+}
+.melee-stance #ammo-label { color: var(--pale-gold); letter-spacing: .08em; }
 .choice.blessing-card {
   min-height: 10cqw;
   padding: .7cqw .85cqw 1.1cqw;
@@ -599,9 +609,18 @@ h1 {
 .choice strong { font-size: clamp(10px, 2.03cqw, 26px); }
 .choice.endless-choice { border-color: #d28964; background: linear-gradient(150deg, #4b2432, #251722); }
 .choice span, #records, #controls { font-size: clamp(8px, 1.26cqw, 17px); color: #dbc3af; }
-.weapon-select .weapon-card { min-width: 0; padding-inline: min(.48cqw, 8px); }
+.weapon-select .weapon-card { min-width: 0; padding: min(.7cqw, 9px); gap: min(.32cqw, 4px); }
+.weapon-select:not(.locked-kit) .weapon-card {
+  grid-template-columns: minmax(28px, 30%) minmax(0, 1fr);
+  align-items: center;
+}
+.weapon-select:not(.locked-kit) .weapon-card svg { grid-row: 1 / 4; }
 .weapon-select .weapon-card strong { font-size: clamp(10px, 1.85cqw, 23px); }
 .weapon-select .weapon-card span { font-size: clamp(8px, 1.24cqw, 15px); }
+@media (min-width: 961px) and (min-height: 541px) {
+  .weapon-select h1 { font-size: clamp(42px, 5cqw, 64px); }
+  .weapon-select #description { margin-bottom: 1.35cqw; }
+}
 #btn-reroll { margin-top: 1.1cqw; padding: .4em .95em; font-size: clamp(10px, 1.42cqw, 18px); }
 #btn-reroll:disabled { opacity: .48; cursor: default; }
 #records, #controls { margin: 1.35cqw 0 0; }
@@ -687,7 +706,8 @@ h1 {
   background: var(--mark);
 }
 .codex-slot { margin: 12px 0 0; color: #e3aa81; font-size: 1em; text-align: left; }
-.clear-matrix { width: 100%; margin-top: 8px; table-layout: fixed; border-collapse: collapse; }
+.clear-scroll { max-height: min(55dvh, 320px); margin-top: 8px; overflow: auto; touch-action: pan-x pan-y; }
+.clear-matrix { width: 100%; min-width: 570px; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
 .clear-matrix :is(th, td) {
   padding: .55em .2em;
   border: 1px solid #604449;
@@ -695,6 +715,9 @@ h1 {
   overflow-wrap: anywhere;
 }
 .clear-matrix th { color: var(--pale-gold); background: #392731; }
+.clear-matrix thead th { position: sticky; top: 0; z-index: 1; }
+.clear-matrix tr > :first-child { position: sticky; left: 0; }
+.clear-matrix thead tr > :first-child { z-index: 2; }
 .clear-matrix .ronin-clear { color: #a8e5e9; background: #172e37; }
 .clear-matrix .shura-clear { color: #ffe295; background: #483321; }
 #seal-grid {
@@ -870,12 +893,10 @@ h1 {
     #run-select fieldset { padding: 1px; }
     #run-select span { padding: 4px 10px; }
     .weapon-select #choices { gap: 5px; }
-    .weapon-select .weapon-card { gap: 2px; padding: 3px; line-height: 1.2; }
-    .weapon-select:not(.locked-kit) .weapon-card {
-      grid-template-columns: minmax(26px, 24%) minmax(0, 1fr);
-      align-items: center;
-    }
-    .weapon-select:not(.locked-kit) .weapon-card svg { grid-row: 1 / 4; width: 100%; }
+    .weapon-select .weapon-card { gap: 1px 4px; padding: 2px 4px; line-height: 1.12; }
+    .weapon-select:not(.locked-kit) .weapon-card { grid-template-columns: minmax(26px, 24%) minmax(0, 1fr); }
+    .weapon-select:not(.locked-kit) .weapon-card svg { width: 100%; }
+    .weapon-select #home-tools button { min-height: 30px; }
     .weapon-card svg { width: clamp(34px, 12vh, 70px); }
     #records, #controls { margin-top: 3px; }
     #home-tools, #btn-reroll { margin-top: 3px; }
@@ -920,8 +941,7 @@ h1 {
     #run-select { gap: 6px; margin-bottom: 10px; }
     #choices { grid-auto-flow: row; grid-template-columns: minmax(0, 1fr); gap: 8px; }
     .weapon-select #choices { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-    .weapon-select .weapon-card { min-height: 96px; gap: 3px; padding: 7px 4px; }
-    .weapon-card:last-child { grid-column: 1 / -1; width: calc((100% - 8px) / 2); justify-self: center; }
+    .weapon-select .weapon-card { min-height: 80px; gap: 3px; padding: 5px 4px; }
     .weapon-card svg { width: clamp(46px, 13cqw, 68px); }
     .choice.blessing-card {
       grid-template-columns: 26px minmax(0, 1fr);
